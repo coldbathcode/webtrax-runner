@@ -490,6 +490,16 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
     if (delay) throttle.setCrawlDelay(new URL(origin).host, delay)
   }
 
+  // V2-COR-09: the frontier drops a path's trailing slash, so `/dir` may be the page linked as `/dir/`.
+  // A URL is fetched only when robots.txt allows it with and without the slash.
+  const mayFetch = (url: string) => {
+    if (!robots.isAllowed(url)) return false
+    const u = new URL(url)
+    if (u.pathname === '/' || u.pathname.endsWith('/')) return true
+    u.pathname += '/'
+    return robots.isAllowed(u.toString())
+  }
+  const hopAllowed = (url: string) => { try { return !isInternal(url) || mayFetch(url) } catch { return true } }
   const sitemapUrls: string[] = []
   const sitemapLocs: { loc: string; sitemap: string }[] = []
   // A targeted check fetches only what it was asked about: no sitemaps.
@@ -591,7 +601,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
     if (linkChecks.has(url) || queued.has(url) || site.links.has(url)) return
     if (url.length > opts.maxUrlLength) return
     const internalLink = isInternal(url)
-    if (internalLink && !robots.isAllowed(url)) {
+    if (internalLink && !mayFetch(url)) {
       recordLink(url, true, 'skipped', { status: null, error: 'robots_disallowed', finalUrl: url, chain: [] })
       return
     }
@@ -614,7 +624,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
 
   const discover = (url: string, depth: number, referer: string) => {
     if (queued.has(url) || site.links.has(url)) return
-    if (!targeted && isInternal(url) && robots.isAllowed(url) && crawlable(url, depth)) enqueue({ url, depth, referer })
+    if (!targeted && isInternal(url) && mayFetch(url) && crawlable(url, depth)) enqueue({ url, depth, referer })
     else checkLink(url, referer)
   }
 
@@ -624,7 +634,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
       const n = normaliseUrl(next)
       return n !== null && n !== item.url && isInternal(n) && (queued.has(n) || site.pages.has(n))
     }
-    const outcome = item.prefetched ?? (await requester.page(item.url, item.referer, known))
+    const outcome = item.prefetched ?? (await requester.page(item.url, item.referer, known, hopAllowed))
     if (internal.signal.aborted && !item.prefetched) return
     const record: PageRecord = {
       type: 'page', url: item.url, final_url: outcome.finalUrl, status: outcome.status, redirect_chain: outcome.chain, depth: item.depth,
@@ -654,7 +664,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
     }
     site.pages.set(item.url, record)
     await write(record)
-    if (outcome.error || (outcome.status !== null && outcome.status >= 400)) pagesFailed += 1
+    if ((outcome.error && outcome.error !== 'robots_disallowed') || (outcome.status !== null && outcome.status >= 400)) pagesFailed += 1
     if (!doc) return
 
     pagesCrawled += 1
@@ -694,14 +704,14 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
   for (const url of named) {
     if (queued.has(url)) continue
     // Another site's URL, or one robots.txt keeps the crawler out of, is checked as a link: never fetched as a page.
-    if (isInternal(url) && (robots.isAllowed(url) || !spec.scope.respect_robots)) enqueue({ url, depth: 0 })
+    if (isInternal(url) && (mayFetch(url) || !spec.scope.respect_robots)) enqueue({ url, depth: 0 })
     else checkLink(url, startUrl)
   }
   for (const { loc, sitemap } of sitemapLocs) {
     const url = normaliseUrl(loc)
     if (!url || !isInternal(url)) continue
     site.edges.push({ from: sitemap, to: url, text: '', kind: 'sitemap' })
-    if (!queued.has(url) && robots.isAllowed(url) && crawlable(url, 0)) enqueue({ url, depth: 0, referer: sitemap })
+    if (!queued.has(url) && mayFetch(url) && crawlable(url, 0)) enqueue({ url, depth: 0, referer: sitemap })
   }
 
   // Workers pull from the frontier until it is empty and nothing is in flight.

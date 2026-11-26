@@ -169,7 +169,7 @@ export function createRequester(o: RequesterOptions) {
   const strip = ({ retryAfter: _r, transientError: _t, location: _l, wireMs: _w, wallBy: _b, wallHost: _h, ...rest }: Attempt): Outcome => rest
 
   /** GET a page, following redirects hop by hop; stops early when `stopAt(next)` says the target is already known. */
-  async function pageAttempt(url: string, referer: string | undefined, stopAt: (next: string) => boolean): Promise<Attempt> {
+  async function pageAttempt(url: string, referer: string | undefined, stopAt: (next: string) => boolean, allowed: (next: string) => boolean): Promise<Attempt> {
     const chain: RedirectHop[] = []
     let current = url
     let requests = 0
@@ -186,14 +186,16 @@ export function createRequester(o: RequesterOptions) {
         return { ...r, url, chain, requests, error: 'invalid_url' }
       }
       if (stopAt(next)) return { ...r, url, finalUrl: next, chain, requests, timing: { ttfb: r.timing.ttfb, total: o.clock.now() - started } }
+      // A hop into a path robots.txt keeps the crawler out of is not followed (V2-COR-09).
+      if (!allowed(next)) return { ...r, url, finalUrl: next, chain, requests, status: null, error: 'robots_disallowed', timing: { ttfb: r.timing.ttfb, total: o.clock.now() - started } }
       if (chain.length > maxRedirects) return { ...r, url, finalUrl: next, chain, requests, status: null, error: 'connection_error' }
       current = next
     }
   }
 
   return {
-    /** A page: GET, reading the body when it is HTML, following redirects unless they reach a page `stopAt` knows. */
-    page: (url: string, referer?: string, stopAt: (next: string) => boolean = () => false) => withRetries(() => pageAttempt(url, referer, stopAt)),
+    /** A page: GET, reading the body when it is HTML, following redirects unless they reach a page `stopAt` knows or one `allowed` refuses (robots.txt). */
+    page: (url: string, referer?: string, stopAt: (next: string) => boolean = () => false, allowed: (next: string) => boolean = () => true) => withRetries(() => pageAttempt(url, referer, stopAt, allowed)),
     /**
      * A plain-text resource (robots.txt, sitemaps): GET and read whatever it is, up to `maxBytes`, error
      * pages included: a hosting service says "nothing is set up here" with a 404 (takeover watch). Callers

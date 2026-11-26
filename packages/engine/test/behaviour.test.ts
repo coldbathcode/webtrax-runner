@@ -86,6 +86,23 @@ describe('start URL', () => {
     expect((await run()).summary.start).toBeUndefined()
   })
 
+  it('keeps out of a disallowed directory however the link is written, and stops a redirect into one (V2-COR-09)', async () => {
+    reset()
+    routes.set('/robots.txt', (_q, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('User-agent: *\nDisallow: /dir/\nDisallow: /private\n') })
+    routes.set('/', (_q, res) => html(res, links('/dir/', '/dir/page', '/hop', '/ok')))
+    routes.set('/hop', (_q, res) => { res.writeHead(301, { location: '/private/x' }); res.end() })
+    routes.set('/ok', (_q, res) => html(res, 'fine'))
+    for (const p of ['/dir', '/dir/', '/dir/page', '/private/x']) routes.set(p, (_q, res) => html(res, 'secret'))
+    const r = await run()
+    for (const p of ['/dir', '/dir/', '/dir/page', '/private/x']) expect(hits.get(p), p).toBeUndefined()
+    expect(hits.get('/hop')).toBe(1)
+    expect(hits.get('/ok')).toBe(1)
+    // The redirect is recorded as going somewhere the crawler may not follow: not broken, not a failed page.
+    expect(r.site!.pages.get(`${origin}/hop`)).toMatchObject({ error: 'robots_disallowed', final_url: `${origin}/private/x` })
+    expect(r.summary.pages.failed).toBe(0)
+    expect(r.summary.links.broken).toBe(0)
+  })
+
   it('stops the run when robots.txt fails with 5xx or 429, and reads a 4xx as allow-all (V2-COR-08, RFC 9309)', async () => {
     for (const status of [500, 503, 429]) {
       reset()
