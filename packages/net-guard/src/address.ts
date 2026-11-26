@@ -27,7 +27,7 @@ export const NON_PUBLIC_V4: readonly (readonly [string, number])[] = [
   ['240.0.0.0', 4],
 ]
 
-/** Non-public IPv6 ranges: unspecified, loopback, unique-local, link-local, multicast, NAT64, documentation. */
+/** Non-public IPv6 ranges: unspecified, loopback, unique-local, link-local, multicast, NAT64 (well-known and local-use), 6to4 (it embeds an IPv4 address and is deprecated), documentation. */
 export const NON_PUBLIC_V6: readonly (readonly [string, number])[] = [
   ['::', 128],
   ['::1', 128],
@@ -35,6 +35,8 @@ export const NON_PUBLIC_V6: readonly (readonly [string, number])[] = [
   ['fe80::', 10],
   ['ff00::', 8],
   ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['2002::', 16],
   ['2001:db8::', 32],
 ]
 
@@ -57,7 +59,11 @@ for (const [address, prefix] of NON_PUBLIC_V6) nonPublic.addSubnet(address, pref
 const metadata = new net.BlockList()
 for (const address of METADATA_ADDRESSES) metadata.addAddress(address, net.isIP(address) === 6 ? 'ipv6' : 'ipv4')
 
-/** `::ffff:10.0.0.1` → `10.0.0.1`; anything else unchanged. */
+/**
+ * `::ffff:10.0.0.1` → `10.0.0.1`; anything else unchanged. The hex form
+ * (`::ffff:a00:1`) needs no unmapping: `net.BlockList` matches it against
+ * IPv4 entries itself (tested, V2-SEC-14).
+ */
 export function unmapIpv4(address: string): string {
   const mapped = address.toLowerCase().match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
   return mapped ? mapped[1]! : address

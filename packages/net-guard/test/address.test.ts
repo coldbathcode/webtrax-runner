@@ -12,6 +12,17 @@ describe('address classification (v1 parity)', () => {
     }
   })
 
+  it('refuses IPv4-mapped addresses in hex form, 6to4 and local-use NAT64 (V2-SEC-14)', () => {
+    // ::ffff:a9fe:a9fe is 169.254.169.254, ::ffff:7f00:1 is 127.0.0.1, ::ffff:a00:1 is 10.0.0.1.
+    for (const blocked of ['::ffff:a9fe:a9fe', '::ffff:7f00:1', '::ffff:a00:1', '::FFFF:A00:1', '0:0:0:0:0:ffff:7f00:1', '2002:7f00:1::', '2002:a9fe:a9fe::1', '2002:808:808::1', '64:ff9b:1::a00:1', '64:ff9b:1:ffff::1']) {
+      expect(isPublicAddress(blocked), blocked).toBe(false)
+    }
+    expect(isMetadataAddress('::ffff:a9fe:a9fe')).toBe(true)
+    // A mapped public address stays public, as its dotted form does.
+    expect(isPublicAddress('::ffff:808:808')).toBe(true)
+    expect(isPublicAddress('::ffff:8.8.8.8')).toBe(true)
+  })
+
   it('treats the rest of the special-purpose ranges as non-public', () => {
     for (const blocked of ['0.0.0.0', '100.64.1.1', '192.0.0.8', '192.0.2.1', '198.18.0.1', '198.51.100.7', '203.0.113.9', '224.0.0.1', '255.255.255.255', '::', 'fe80::1', 'ff02::1', '64:ff9b::a00:1', '2001:db8::1']) {
       expect(isPublicAddress(blocked), blocked).toBe(false)
