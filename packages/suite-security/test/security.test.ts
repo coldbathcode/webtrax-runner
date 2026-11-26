@@ -8,13 +8,13 @@ const GOOD = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'camera=()',
 }
 
-function setup(start: string, httpAnswer: Partial<Outcome> = { status: 301, finalUrl: start }) {
+function setup(start: string, httpAnswer: Partial<Outcome> | ((url: string) => Partial<Outcome>) = { status: 301, finalUrl: start }) {
   const emitted: FindingInput[] = []
   const requested: string[] = []
   const ctx: SuiteCtx = {
     spec: JobSpec.parse({ spec_version: 1, job_id: 'x', target: { start_url: start } }), config: {}, origin: new URL(start).origin, startUrl: start, requestedStartUrl: start,
     emit: async (f) => { emitted.push(f) }, metric: async () => {},
-    request: async (url) => { requested.push(url); return { url, finalUrl: url, status: null, chain: [], timing: { ttfb: 0, total: 0 }, requests: 1, ...httpAnswer } },
+    request: async (url) => { requested.push(url); return { url, finalUrl: url, status: null, chain: [], timing: { ttfb: 0, total: 0 }, requests: 1, ...(typeof httpAnswer === 'function' ? httpAnswer(url) : httpAnswer) } },
     text: async () => { throw new Error('security suite reads no text') },
     requestAs: async () => { throw new Error('security suite asks as no device') },
     dns: async () => { throw new Error('no lookups here') },
@@ -61,6 +61,26 @@ describe('security suite: start page headers', () => {
     const h = setup('http://site.example/')
     await securitySuite.onPage!(h.ctx, h.page('http://site.example/', GOOD))
     expect(h.ids()).toEqual(['security.https.missing'])
+  })
+
+  it('follows HTTP through a few redirects: apex to www. to HTTPS is enforced, staying on HTTP is not (V2-COR-10)', async () => {
+    const hops: Record<string, Partial<Outcome>> = {
+      'http://site.example/': { status: 301, finalUrl: 'http://www.site.example/' },
+      'http://www.site.example/': { status: 308, finalUrl: 'https://www.site.example/' },
+    }
+    const s = setup('https://site.example/', (url) => hops[url] ?? { status: 200 })
+    await securitySuite.onPage!(s.ctx, s.page('https://site.example/', GOOD))
+    expect(s.ids()).toEqual([])
+    expect(s.requested).toEqual(['http://site.example/', 'http://www.site.example/'])
+    // Redirects that never leave HTTP: reported, with where it ended.
+    const plain = setup('https://site.example/', (url) => url === 'http://site.example/' ? { status: 301, finalUrl: 'http://www.site.example/' } : { status: 200 })
+    await securitySuite.onPage!(plain.ctx, plain.page('https://site.example/', GOOD))
+    expect(plain.emitted.filter((f) => f.rule_id === 'security.https.not_enforced').map((f) => f.evidence)).toEqual([{ status: 200, location: 'http://www.site.example/' }])
+    // A loop is given up after five hops, and says nothing: it was not seen to stay on HTTP.
+    const loop = setup('https://site.example/', (url) => ({ status: 302, finalUrl: url === 'http://site.example/' ? 'http://site.example/a' : 'http://site.example/' }))
+    await securitySuite.onPage!(loop.ctx, loop.page('https://site.example/', GOOD))
+    expect(loop.requested).toHaveLength(5)
+    expect(loop.ids()).toEqual([])
   })
 
   it('skips HTTPS rules for local dev servers', async () => {

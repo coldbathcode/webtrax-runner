@@ -68,6 +68,9 @@ export function unsafeCspSources(csp: string): string[] {
   return scripts.filter((s) => (s === "'unsafe-inline'" && !neutralised) || s === "'unsafe-eval'" || s === '*' || s === 'http:' || s === 'https:' || s === 'data:')
 }
 
+/** Redirects followed from http:// looking for the upgrade to https://. */
+const HTTP_HOPS = 5
+
 async function checkHeaders(ctx: SuiteCtx, page: CrawledPage) {
   const h = page.outcome.headers ?? {}
   const url = page.url
@@ -82,10 +85,21 @@ async function checkHeaders(ctx: SuiteCtx, page: CrawledPage) {
       const maxAge = Number(/max-age=(\d+)/i.exec(hsts)?.[1] ?? 0)
       if (maxAge < HSTS_MIN_SECONDS) await ctx.emit({ rule_id: 'security.header.hsts_short', url, evidence: { header: hsts.slice(0, 200), max_age: maxAge } })
     }
-    // The one extra request: does http:// upgrade to https://?
-    const plain = await ctx.request(url.replace(/^https:/, 'http:'))
-    const upgrades = plain.status !== null && plain.status >= 300 && plain.status < 400 && plain.finalUrl.startsWith('https://')
-    if (plain.status !== null && !upgrades) await ctx.emit({ rule_id: 'security.https.not_enforced', url: url.replace(/^https:/, 'http:'), evidence: { status: plain.status, ...(plain.finalUrl !== plain.url ? { location: plain.finalUrl } : {}) } })
+    // Does http:// reach https://? Followed hop by hop while it stays on HTTP, as a browser
+    // would: apex to www. then to HTTPS is enforced (V2-COR-10). A loop says nothing.
+    const first = url.replace(/^https:/, 'http:')
+    let at = first
+    for (let hop = 0; hop < HTTP_HOPS; hop++) {
+      const r = await ctx.request(at)
+      if (r.status === null) break
+      const redirect = r.status >= 300 && r.status < 400 && r.finalUrl !== r.url
+      if (redirect && r.finalUrl.startsWith('https://')) break
+      if (!redirect) {
+        await ctx.emit({ rule_id: 'security.https.not_enforced', url: first, evidence: { status: r.status, ...(at !== first ? { location: at } : r.finalUrl !== r.url ? { location: r.finalUrl } : {}) } })
+        break
+      }
+      at = r.finalUrl
+    }
   }
 
   const csp = h['content-security-policy']
