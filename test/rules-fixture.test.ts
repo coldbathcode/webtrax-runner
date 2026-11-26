@@ -149,5 +149,6 @@ describe('rules fixture', () => {
     const again = await run('defects')
     const fps = (r: CrawlResult) => [...new Set(r.findings.map((f) => f.fingerprint))].sort()
     expect(fps(again.result)).toEqual(fps(results.defects!.result))
-  })
+    // A whole crawl of the fixture: about 4.8 s alone, so the 5 s default failed under a full parallel check.
+  }, 30_000)
 })
