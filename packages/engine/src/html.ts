@@ -87,7 +87,14 @@ const squashSpace = (s: string) => s.replace(/\s+/g, ' ').trim()
 export function visibleText($: CheerioAPI, main = false): string {
   const root = main && $('main, [role="main"]').length ? $('main, [role="main"]').first().clone() : $('body').first().clone()
   root.find('script, style, template, noscript, code, pre, kbd, samp, textarea, svg, iframe, select').remove()
-  if (main) root.find('nav, header, footer, aside, form, [role="navigation"], [role="banner"], [role="contentinfo"]').remove()
+  if (main) {
+    root.find('nav, header, footer, aside, [role="navigation"], [role="banner"], [role="contentinfo"]').remove()
+    // A form that holds most of the page is its wrapper (ASP.NET WebForms puts the whole body in one):
+    // its text is the content. Any other form (sign up, search) is left out (V2-COR-16).
+    const words = (el: Parameters<typeof $>[0]) => wordCount($(el).text())
+    const total = words(root)
+    root.find('form').filter((_, el) => !$(el).parents('form').length && words(el) * 2 <= total).remove()
+  }
   // cheerio joins blocks with nothing between them: keep them apart.
   root.find('p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, td, th, tr, table, br, hr, section, article, nav, header, footer, main, aside, form, dt, dd, figcaption, blockquote, summary, option').each((_, el) => { $(el).append('\n') })
   // Links and buttons sit inside sentences, and side by side in menus: a space keeps their words apart.

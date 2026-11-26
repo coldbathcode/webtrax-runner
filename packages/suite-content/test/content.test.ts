@@ -14,6 +14,15 @@ describe('visible text', () => {
     expect(visibleText($, true)).toBe('Title\nClick here to read.\nUse with care.')
     expect(wordCount('It’s a well-made page, no. 1 in 2026.')).toBe(8)
   })
+
+  it('keeps a form that wraps the whole page (ASP.NET WebForms), and still leaves out a form beside the content (V2-COR-16)', () => {
+    const body = '<h1>Opening hours</h1><p>We are open from nine until five on weekdays and from ten until four on Saturdays.</p>'
+    const webforms = doc(`<form id="aspnetForm" method="post"><input type="hidden" name="__VIEWSTATE" value="x"><div class="nav"><a href="/">Home</a></div>${body}<footer>© Us</footer></form>`)
+    expect(visibleText(webforms, true)).toBe('Home\nOpening hours\nWe are open from nine until five on weekdays and from ten until four on Saturdays.')
+    const beside = doc(`<main>${body}<form><label>Email</label><input name="e"><button>Join our newsletter</button></form></main>`)
+    expect(visibleText(beside, true)).toBe('Opening hours\nWe are open from nine until five on weekdays and from ten until four on Saturdays.')
+  })
+
 })
 
 describe('placeholder text', () => {
@@ -107,7 +116,7 @@ describe('alike texts', () => {
 })
 
 const para = (seed: string, n = 30) => Array.from({ length: n }, (_, i) => `${seed} sentence number ${i} talks about ${seed}${i * 3} and ${seed}${i * 7}.`).join(' ')
-const html = (title: string, main: string, head = '', year = 2026) => `<!doctype html><html lang="en"><head><title>${title}</title>${head}</head><body><nav><a href="/">Home</a> <a href="/about">About</a> <a href="/copy">Copy</a> <a href="/copy2">Copy 2</a> <a href="/canon">Canon</a> <a href="/empty">Empty</a> <a href="/stub">Stub</a> <a href="/draft">Draft</a> <a href="/docs">Docs</a> <a href="/gallery">Gallery</a> <a href="/login">Sign in</a> <a href="/nan">NaN</a> <a href="/terms-old">Terms</a> <a href="/terms-new">New terms</a> <a href="/archive">Archive</a></nav><main>${main}</main><footer><p>© 2019-${year} Shop Ltd</p></footer></body></html>`
+const html = (title: string, main: string, head = '', year = 2026) => `<!doctype html><html lang="en"><head><title>${title}</title>${head}</head><body><nav><a href="/">Home</a> <a href="/about">About</a> <a href="/copy">Copy</a> <a href="/copy2">Copy 2</a> <a href="/canon">Canon</a> <a href="/empty">Empty</a> <a href="/stub">Stub</a> <a href="/draft">Draft</a> <a href="/docs">Docs</a> <a href="/gallery">Gallery</a> <a href="/login">Sign in</a> <a href="/nan">NaN</a> <a href="/terms-old">Terms</a> <a href="/terms-new">New terms</a> <a href="/archive">Archive</a> <a href="/webforms">Hours</a></nav><main>${main}</main><footer><p>© 2019-${year} Shop Ltd</p></footer></body></html>`
 
 let origin: string
 let server: http.Server
@@ -134,6 +143,8 @@ beforeAll(async () => {
     // Two clicks from the start page: an old post may be old.
     if (req.url === '/archive') return page('Archive', `<h1>Archive</h1><p>${para('archive')}</p><p><a href="/archive/post">An old post</a></p>`)
     if (req.url === '/archive/post') return page('Old post', `<h1>Old post</h1><p>Last updated: 1 May 2019</p><p>${para('oldpost')}</p>`)
+    // ASP.NET WebForms: the whole page inside one form, with only hidden fields. Its text is its content (V2-COR-16).
+    if (req.url === '/webforms') return res.end('<!doctype html><html lang="en"><head><title>Hours</title></head><body><form id="aspnetForm" method="post"><input type="hidden" name="__VIEWSTATE" value="x"><h1>Opening hours</h1><p>We are open from nine until five on weekdays and from ten until four on Saturdays, and closed on Sundays.</p></form></body></html>')
     // A sign-in page has a form, not prose.
     if (req.url === '/login') return page('Sign in', '<h1>Sign in</h1><form method="post"><label>Email <input type="email" name="e"></label><button>Continue</button></form>')
     // A reference page named after a value, with the value in a table and no code markup around it.
@@ -167,7 +178,7 @@ describe('content suite on a site', () => {
     // The home page: an unrendered tag and a NaN price. The noindex draft's lorem ipsum too: a visitor can still read it. Not the docs page's code.
     expect(at(r, 'content.placeholder').map(([u, e]) => [u, (e as { kind: string }).kind]).sort()).toEqual([['/', 'empty_value'], ['/', 'template_tag'], ['/draft', 'lorem_ipsum']])
     expect(at(r, 'content.placeholder').find(([, e]) => (e as { kind: string }).kind === 'template_tag')![1]).toMatchObject({ quote: expect.stringContaining('{{ customer.name }}') })
-    // Empty: only the page with a heading and nothing else. Not the redirect stub, the noindex draft, the gallery or the sign-in form.
+    // Empty: only the page with a heading and nothing else. Not the redirect stub, the noindex draft, the gallery, the sign-in form or the WebForms page.
     expect(at(r, 'content.empty_page')).toEqual([['/empty', { words: 2, title: 'Empty' }]])
     // /about, /copy and /copy2 say the same thing; /canon has declared itself a copy.
     expect(at(r, 'content.duplicate')).toEqual([['/about', { pages: 3, same_as: [`${origin}/copy`, `${origin}/copy2`], words: expect.any(Number) }]])
