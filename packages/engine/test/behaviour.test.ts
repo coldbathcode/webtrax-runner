@@ -121,6 +121,21 @@ describe('start URL', () => {
     expect(summary).toMatchObject({ status: 'failed', error: 'robots_unreachable', robots: { status: null, error: 'connection_error' } })
   })
 
+  it('reads a page in the encoding it declares, so a non-ASCII link on an ISO-8859-1 page is not broken (V2-COR-11)', async () => {
+    reset()
+    const latin1 = (res: http.ServerResponse, body: string, type: string) => { res.writeHead(200, { 'content-type': type }); res.end(Buffer.from(body, 'latin1')) }
+    routes.set('/', (_q, res) => latin1(res, '<html><title>t</title><body><a href="/caf\u00e9">a</a><a href="/meta">b</a></body></html>', 'text/html; charset=iso-8859-1'))
+    routes.set('/meta', (_q, res) => latin1(res, '<html><head><meta charset="iso-8859-1"><title>Caf\u00e9</title></head><body><a href="/na\u00efve">c</a></body></html>', 'text/html'))
+    // A browser sends the path as UTF-8 whatever the page's encoding.
+    routes.set('/caf%C3%A9', (_q, res) => html(res, 'ok'))
+    routes.set('/na%C3%AFve', (_q, res) => html(res, 'ok'))
+    const r = await run()
+    expect(r.summary.links.broken).toBe(0)
+    expect(hits.get('/caf%C3%A9')).toBe(1)
+    expect(hits.get('/na%C3%AFve')).toBe(1)
+    expect(r.site!.pages.get(`${origin}/meta`)!.title).toBe('Caf\u00e9')
+  })
+
   it('fails the run when the start URL redirects to another site', async () => {
     reset()
     routes.set('/', (_q, res) => { res.writeHead(302, { location: 'http://other.invalid/' }); res.end() })
