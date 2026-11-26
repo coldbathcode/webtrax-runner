@@ -43,6 +43,25 @@ describe('browser stage', () => {
     expect(r.summary.suites).toEqual([{ id: 'performance', version: '1', requires: ['http', 'browser'], pages: { desktop: 3 } }])
   }, 90_000)
 
+  it('loads HTML pages that have no title, and never a file that is not HTML (V2-COR-13)', async () => {
+    const own = http.createServer((req, res) => {
+      if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><html lang="en"><title>Home</title><body><a href="/untitled">u</a><a href="/data.json">d</a></body></html>') }
+      if (req.url === '/untitled') { res.writeHead(200, { 'content-type': 'application/xhtml+xml' }); return res.end('<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body><p>No title here</p></body></html>') }
+      if (req.url === '/data.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{}') }
+      res.writeHead(404).end()
+    })
+    await new Promise<void>((r) => own.listen(0, '127.0.0.1', r))
+    const at = `http://127.0.0.1:${(own.address() as AddressInfo).port}`
+    try {
+      const seen: string[] = []
+      const suite: CheckSuite = { id: 'a11y', version: '1', requires: ['http', 'browser'], rules: [], defaultSample: 10, onBrowserPage(_c, bp) { seen.push(bp.url.replace(at, '')) } }
+      const r = await crawl({ spec_version: 1, job_id: 'u', target: { start_url: `${at}/` }, scope: { allow_private: true }, limits: { per_host_rps: 50 }, suites: { a11y: { enabled: true } } },
+        { sink: new MemorySink(), throttle: new HostThrottle(), suites: [suite] })
+      expect(r.suiteErrors).toEqual([])
+      expect(seen.sort()).toEqual(['/', '/untitled'])
+    } finally { await new Promise<void>((r) => own.close(() => r())) }
+  }, 90_000)
+
   it('hands the start page to onHomePage: alone it loads that page only and keeps optional hooks out; with a suite it comes after the suite', async () => {
     const order: string[] = []
     const optional: CheckSuite = { id: 'ai_readiness', version: '1', requires: ['http'], rules: [], onBrowserPage(_c, bp) { order.push(`optional ${bp.url.replace(origin, '')}`) } }

@@ -144,7 +144,7 @@ describe('seo suite', () => {
 
   describe('second slice (C06.3)', () => {
     type Edge = { from: string; to: string; text: string; kind: 'link' | 'sitemap' | 'canonical' }
-    const rec = (path: string, extra: Partial<PageRecord> = {}): [string, PageRecord] => [`${O}${path}`, { type: 'page', url: `${O}${path}`, final_url: `${O}${path}`, status: 200, redirect_chain: [], depth: 0, title: path, ...extra } as PageRecord]
+    const rec = (path: string, extra: Partial<PageRecord> = {}): [string, PageRecord] => [`${O}${path}`, { type: 'page', url: `${O}${path}`, final_url: `${O}${path}`, status: 200, redirect_chain: [], depth: 0, title: path, content_type: 'text/html; charset=utf-8', ...extra } as PageRecord]
     const siteOf = (paths: string[], edges: Edge[], extra: Record<string, Partial<PageRecord>> = {}) => ({ ...emptySite(edges), pages: new Map(paths.map((p) => rec(p, extra[p]))) })
     const link = (from: string, to: string): Edge => ({ from: `${O}${from}`, to: `${O}${to}`, text: '', kind: 'link' })
 
@@ -178,13 +178,15 @@ describe('seo suite', () => {
     it('pages more than four clicks away, by the shortest route, with the route', async () => {
       const s = setup()
       const chain = ['/', '/1', '/2', '/3', '/4', '/5', '/6']
-      const edges = [...chain.slice(1).map((p, i) => link(chain[i]!, p)), link('/', '/shortcut'), link('/shortcut', '/6'), link('/5', '/not-html')]
-      await seoSuite.onSite!(s.ctx, siteOf([...chain, '/shortcut', '/not-html'], edges, { '/not-html': { title: undefined } }))
+      const edges = [...chain.slice(1).map((p, i) => link(chain[i]!, p)), link('/', '/shortcut'), link('/shortcut', '/6'), link('/5', '/not-html'), link('/6', '/not-html')]
+      // /2 has no title: still a page, so the route goes through it (V2-COR-13). /not-html is a PDF.
+      const extra = { '/2': { title: undefined }, '/not-html': { title: undefined, content_type: 'application/pdf' } }
+      await seoSuite.onSite!(s.ctx, siteOf([...chain, '/shortcut', '/not-html'], edges, extra))
       // /6 is two clicks away through /shortcut; /5 is five; a file that is not a page is never reported.
       expect(s.emitted.filter((f) => f.rule_id === 'seo.links.deep').map((f) => [f.url, f.evidence!.clicks, f.evidence!.route])).toEqual([[`${O}/5`, 5, ['/', '/1', '/2', '/3', '/4', '/5']]])
       // A crawl stopped by a limit may have missed the shorter route: it says nothing.
       const partial = setup()
-      await seoSuite.onSite!(partial.ctx, { ...siteOf([...chain, '/shortcut', '/not-html'], edges, { '/not-html': { title: undefined } }), incomplete: 'page_limit' as const })
+      await seoSuite.onSite!(partial.ctx, { ...siteOf([...chain, '/shortcut', '/not-html'], edges, extra), incomplete: 'page_limit' as const })
       expect(partial.emitted.filter((f) => f.rule_id === 'seo.links.deep')).toEqual([])
     })
 

@@ -27,7 +27,7 @@ import {
   type RedirectHop, type RunLine, type Severity, type StopReason, type SummaryRecord,
 } from '@webtrax/protocol'
 import { botWall, isBrokenOutcome } from './classify'
-import { isHtml, parseHtml, type ParsedDoc } from './html'
+import { isHtml, isHtmlPage, parseHtml, type ParsedDoc } from './html'
 import { linkRecords } from './links'
 import { rdapRegistration, systemDns, type Lookups } from './lookups'
 import { createRequester, type Outcome, type Requester } from './requester'
@@ -750,7 +750,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
 
   async function browserStage(suites: CheckSuite[]) {
     const pages = [...site.pages.values()]
-      .filter((p) => p.status === 200 && p.title !== undefined && isInternal(p.final_url))
+      .filter((p) => isHtmlPage(p) && isInternal(p.final_url))
       .sort((a, b) => a.depth - b.depth || (a.final_url < b.final_url ? -1 : 1))
       .map((p) => normaliseUrl(p.final_url) ?? p.final_url)
     const wanted = new Map<string, CheckSuite[]>()

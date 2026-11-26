@@ -74,6 +74,12 @@ export function parseHtml(html: string, pageUrl: string): ParsedDoc {
 }
 
 export const isHtml = (contentType: string | undefined) => !!contentType && /text\/html|application\/xhtml\+xml/i.test(contentType)
+/**
+ * A page the crawl read as HTML and that answered 200: what the browser stage
+ * loads and what routes between pages pass through. Judged by the content
+ * type the crawl parsed by, never by a title being present (V2-COR-13).
+ */
+export const isHtmlPage = (p: { status: number | null; content_type?: string | undefined }) => p.status === 200 && isHtml(p.content_type)
 
 const squashSpace = (s: string) => s.replace(/\s+/g, ' ').trim()
 

@@ -18,7 +18,7 @@
  * pages with little text of their own, and page addresses that are hard to
  * read or make duplicates (one finding per kind, for the whole site).
  */
-import { linkProblem, parseRobots, registrableDomain, visibleText, wordCount, type CheckSuite, type Robots, type SuiteCtx } from '@webtrax/engine'
+import { isHtmlPage, linkProblem, parseRobots, registrableDomain, visibleText, wordCount, type CheckSuite, type Robots, type SuiteCtx } from '@webtrax/engine'
 import { normaliseUrl, type RuleMeta } from '@webtrax/protocol'
 
 const rule = (id: string, severity: RuleMeta['severity'], title: string, why: string, fix: string): RuleMeta => ({
@@ -379,7 +379,7 @@ export const seoSuite: CheckSuite = {
 
     // Click depth: the fewest links from the start page, over the pages the crawl fetched.
     const finalOf = (u: string) => { const p = site.pages.get(u); return p ? (normaliseUrl(p.final_url) ?? p.final_url) : u }
-    const html = new Set([...site.pages.values()].filter((p) => p.status === 200 && p.title !== undefined).map((p) => normaliseUrl(p.final_url) ?? p.final_url))
+    const html = new Set([...site.pages.values()].filter(isHtmlPage).map((p) => normaliseUrl(p.final_url) ?? p.final_url))
     const out = new Map<string, string[]>()
     for (const e of site.edges) if (e.kind === 'link') (out.get(e.from) ?? out.set(e.from, []).get(e.from)!).push(e.to)
     const start = finalOf(site.startUrl)
