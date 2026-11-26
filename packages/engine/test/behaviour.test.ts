@@ -86,6 +86,41 @@ describe('start URL', () => {
     expect((await run()).summary.start).toBeUndefined()
   })
 
+  it('stops the run when robots.txt fails with 5xx or 429, and reads a 4xx as allow-all (V2-COR-08, RFC 9309)', async () => {
+    for (const status of [500, 503, 429]) {
+      reset()
+      routes.set('/', (_q, res) => html(res, links('/private')))
+      routes.set('/private', (_q, res) => html(res, 'secret'))
+      routes.set('/robots.txt', (_q, res) => { res.writeHead(status, { 'content-type': 'text/plain' }); res.end('down') })
+      const { summary } = await run()
+      expect(summary).toMatchObject({ status: 'failed', error: 'robots_unreachable', robots: { status } })
+      // Nothing past robots.txt was asked for.
+      expect(hits.get('/private')).toBeUndefined()
+      expect(hits.get('/sitemap.xml')).toBeUndefined()
+    }
+    reset()
+    routes.set('/', (_q, res) => html(res, links('/a')))
+    routes.set('/a', (_q, res) => html(res, 'a'))
+    routes.set('/robots.txt', (_q, res) => { res.writeHead(404); res.end() })
+    const ok = await run()
+    expect(ok.summary.status).toBe('completed')
+    expect(ok.summary.robots).toBeUndefined()
+    expect(hits.get('/a')).toBe(1)
+    // Not asked to respect robots: a failing robots.txt is never fetched, so never stops anything.
+    reset()
+    routes.set('/', (_q, res) => html(res, 'ok'))
+    routes.set('/robots.txt', (_q, res) => { res.writeHead(503); res.end() })
+    expect((await run({ scope: { respect_robots: false } })).summary.status).toBe('completed')
+  })
+
+  it('stops the run when robots.txt does not answer at all (V2-COR-08)', async () => {
+    reset()
+    routes.set('/', (_q, res) => html(res, 'home'))
+    routes.set('/robots.txt', (q) => { q.socket.destroy() })
+    const { summary } = await run()
+    expect(summary).toMatchObject({ status: 'failed', error: 'robots_unreachable', robots: { status: null, error: 'connection_error' } })
+  })
+
   it('fails the run when the start URL redirects to another site', async () => {
     reset()
     routes.set('/', (_q, res) => { res.writeHead(302, { location: 'http://other.invalid/' }); res.end() })

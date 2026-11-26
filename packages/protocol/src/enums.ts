@@ -46,7 +46,7 @@ export const FETCH_ERRORS = [
 export type FetchError = (typeof FETCH_ERRORS)[number]
 
 /** Why a whole run failed. */
-export const RUN_ERRORS = ['start_url_unreachable', 'start_url_redirects_offsite', 'invalid_spec', 'internal'] as const
+export const RUN_ERRORS = ['start_url_unreachable', 'start_url_redirects_offsite', 'robots_unreachable', 'invalid_spec', 'internal'] as const
 export type RunError = (typeof RUN_ERRORS)[number]
 
 /** Why a run ended early with status `partial`. */

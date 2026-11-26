@@ -291,6 +291,13 @@ export const SummaryRecord = z.object({
    * when no response arrived. Lets a report say "returned 403" or "timed out".
    */
   start: z.object({ status: z.int().min(100).max(599).nullable(), error: z.enum(FETCH_ERRORS).optional() }).optional(),
+  /**
+   * robots.txt's response, set when the run stopped on it
+   * (`robots_unreachable`: a 5xx or 429, or no answer). RFC 9309 says a
+   * crawler must then assume everything is disallowed, so nothing else was
+   * fetched. A 4xx means there are no rules, and the crawl goes on.
+   */
+  robots: z.object({ status: z.int().min(100).max(599).nullable(), error: z.enum(FETCH_ERRORS).optional() }).optional(),
   /** Set when `status` is `partial`. */
   stop_reason: z.enum(STOP_REASONS).optional(),
   started_at: IsoDateTime,

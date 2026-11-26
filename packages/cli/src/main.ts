@@ -302,8 +302,14 @@ async function mcp(args: string[], io: Io): Promise<number> {
 }
 
 /** Why a run failed, for the terminal: the start page's status or fetch error when known. */
-export function failureReason(summary: { error?: string | undefined; start?: { status: number | null; error?: string | undefined } | undefined }): string {
+type Answer = { status: number | null; error?: string | undefined }
+export function failureReason(summary: { error?: string | undefined; start?: Answer | undefined; robots?: Answer | undefined }): string {
   const what = (summary.error ?? 'error').replace(/_/g, ' ')
+  if (summary.error === 'robots_unreachable') {
+    const r = summary.robots
+    const why = !r ? '' : r.status !== null ? `HTTP ${r.status}` : (r.error ?? '').replace(/_/g, ' ')
+    return `robots.txt unreachable${why ? `: ${why}` : ''}; until it answers, every page counts as disallowed (RFC 9309), so nothing was checked`
+  }
   const start = summary.start
   if (!start) return what
   if (start.status !== null) return `${what}: HTTP ${start.status}${start.status === 401 || start.status === 403 ? ', a firewall or login may be blocking WebtraxBot' : ''}`

@@ -475,6 +475,16 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
   if (spec.scope.respect_robots) {
     const robotsUrl = `${origin}/robots.txt`
     const r = await requester.text(robotsUrl, opts.maxRobotsBytes)
+    // V2-COR-08, RFC 9309 2.3.1: a server error (and a 429, as Google reads it)
+    // or no answer means "assume everything is disallowed", so stop with a
+    // reason. A 4xx means no rules; an oversized file is read as far as it goes.
+    const unreachable = r.status === null ? r.error !== 'too_large' : r.status >= 500 || r.status === 429
+    if (unreachable && !stopReason) {
+      return finish({
+        status: 'failed', error: 'robots_unreachable', robots: { status: r.status, ...(r.error ? { error: r.error } : {}) },
+        pages: { crawled: 0, failed: 0 }, links: { checked: 0, broken: 0 },
+      }, null)
+    }
     robots = parseRobots(robotsUrl, r.status !== null && r.status < 400 ? (r.body ?? '') : '', userAgent)
     const delay = robots.crawlDelay()
     if (delay) throttle.setCrawlDelay(new URL(origin).host, delay)

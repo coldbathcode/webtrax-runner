@@ -98,6 +98,8 @@ describe('webtrax check', () => {
     expect(failureReason({ error: 'start_url_unreachable', start: { status: 503 } })).toBe('start url unreachable: HTTP 503')
     expect(failureReason({ error: 'start_url_unreachable', start: { status: 403 } })).toMatch(/HTTP 403, a firewall or login may be blocking WebtraxBot/)
     expect(failureReason({ error: 'start_url_unreachable', start: { status: null, error: 'connection_error' } })).toBe('start url unreachable: connection error')
+    expect(failureReason({ error: 'robots_unreachable', robots: { status: 503 } })).toMatch(/^robots\.txt unreachable: HTTP 503; .*disallowed/)
+    expect(failureReason({ error: 'robots_unreachable', robots: { status: null, error: 'timeout' } })).toMatch(/^robots\.txt unreachable: timeout;/)
     expect(failureReason({ error: 'start_url_redirects_offsite' })).toBe('start url redirects offsite')
   })
 
