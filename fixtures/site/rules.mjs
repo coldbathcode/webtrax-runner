@@ -30,6 +30,13 @@ import http from 'node:http'
 
 /** The day the content suite judges dates by (its `today` setting), so copyright and "last updated" rules never drift. */
 export const FIXTURE_TODAY = '2026-06-15'
+/**
+ * The request timeout the fixture's crawls use, and how long partner.example/slow takes to answer: always
+ * longer, so links.timeout is found. Every other page answers at once, but under a full parallel CI check
+ * 400 ms was not enough for them (the to_http page timed out once), hence the headroom.
+ */
+export const FIXTURE_TIMEOUT_MS = 1_500
+const SLOW_MS = 5_000
 export const FIXTURE_DICTIONARY = [{ term: 'Acme Classic', use: 'Acme One' }]
 
 const WORDS = (
@@ -336,7 +343,7 @@ function route(host, scheme, path, ua) {
     case 'partner.example':
       if (path === '/ok' || path === '/copy') return { status: 200, body: page({ h1: `Partner ${path}`, seed: path }) }
       if (path === '/pixel.png') return { status: 200, type: 'image/png', body: 'png' }
-      if (path === '/slow') return { status: 200, delayMs: 2_000, body: page({ h1: 'Slow', seed: 'slow' }) }
+      if (path === '/slow') return { status: 200, delayMs: SLOW_MS, body: page({ h1: 'Slow', seed: 'slow' }) }
       return { status: 404, body: page({ h1: 'Not found', seed: 'partner-404' }) }
     // The short site's other host answers as the site too (seo.host.not_canonicalised); the clean twin's redirects.
     case 'www.short.example': return { status: 200, body: page({ h1: 'Short example on www', seed: 'short-www' }) }

@@ -21,7 +21,7 @@ import { linksSuite } from '@webtrax/suite-links'
 import { performanceSuite } from '@webtrax/suite-performance'
 import { securitySuite } from '@webtrax/suite-security'
 import { seoSuite } from '@webtrax/suite-seo'
-import { CLEAN_ALLOWED, DEFECTS, ELSEWHERE, FIXTURE_DICTIONARY, FIXTURE_LOOKUPS, FIXTURE_TODAY, startRulesSite, virtualFetch } from '../fixtures/site/rules.mjs'
+import { CLEAN_ALLOWED, DEFECTS, ELSEWHERE, FIXTURE_DICTIONARY, FIXTURE_LOOKUPS, FIXTURE_TIMEOUT_MS, FIXTURE_TODAY, startRulesSite, virtualFetch } from '../fixtures/site/rules.mjs'
 
 const EXPECTED = join(import.meta.dirname, '..', 'fixtures', 'expected')
 const FINDINGS_FILE = join(EXPECTED, 'rules-findings.json')
@@ -66,10 +66,13 @@ async function run(name: string) {
     suites: Object.fromEntries(r.suites.map((s) => [s, { enabled: true, config: config[s] ?? {} }])),
   }
   const sink = new MemorySink()
+  // FIXTURE_TIMEOUT_MS, not the engine's 15 s, so the never-answering partner page times out quickly; with
+  // headroom, because at 400 ms a fixture page itself timed out under CI's parallel load (links.timeout on
+  // the to_http page, so its link was never seen and the second run's fingerprints differed).
   const result = await crawl(spec, {
     sink, throttle: new HostThrottle(), suites: HTTP_SUITES, lookups: FIXTURE_LOOKUPS,
     fetch: virtualFetch(site.port, new ScopePolicy({ allowPrivate: false })) as never,
-    options: { retryDelayMs: 5, requestTimeoutMs: 400, rateLimitAttempts: 2, traces: false, renderedLinks: false },
+    options: { retryDelayMs: 5, requestTimeoutMs: FIXTURE_TIMEOUT_MS, rateLimitAttempts: 2, traces: false, renderedLinks: false },
   })
   return { result, sink }
 }

@@ -1,4 +1,5 @@
 export declare const FIXTURE_TODAY: string
+export declare const FIXTURE_TIMEOUT_MS: number
 export declare const FIXTURE_DICTIONARY: { term: string; use?: string }[]
 export declare const FIXTURE_HOSTS: string[]
 export declare const DEFECTS: Record<string, Record<string, unknown>>
