@@ -2,6 +2,7 @@
 // says when it did not see everything, a check that did not run is not a
 // clean result, and a target that turned the check away is not broken.
 import http from 'node:http'
+import { gzipSync } from 'node:zlib'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { RuleMeta } from '@webtrax/protocol'
@@ -186,10 +187,79 @@ describe('a huge sitemap does not fill memory (C20 E0)', () => {
       // 5,000 at least, never the 20,000 listed.
       expect(r.site!.edges.filter((e) => e.kind === 'sitemap')).toHaveLength(5000)
       expect(r.site!.sitemapTruncated).toBe(true)
+      expect(r.summary.sitemap_truncated).toBe(true)
       expect(r.summary.pages.crawled).toBe(5)
       expect(r.summary).toMatchObject({ status: 'partial', stop_reason: 'page_limit' })
     } finally {
       await new Promise<void>((res) => big.close(() => res()))
     }
   }, 60_000)
+})
+
+describe('a hostile sitemap (V2-COR-14)', () => {
+  const serve = async (handler: (url: string, host: string, res: http.ServerResponse) => boolean) => {
+    const asked: string[] = []
+    const s = http.createServer((req, res) => {
+      const url = req.url ?? '/'
+      asked.push(url)
+      if (handler(url, req.headers.host ?? '', res)) return
+      if (url === '/robots.txt') { res.writeHead(404); return res.end() }
+      res.writeHead(200, { 'content-type': 'text/html' }); res.end(page('P', '<p>x</p>'))
+    })
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+    return { at: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, asked, close: () => new Promise<void>((r) => s.close(() => r())) }
+  }
+  const run = (at: string, maxPages = 50) => crawl({ spec_version: 1, job_id: 'h', target: { start_url: `${at}/` }, scope: { allow_private: true }, limits: { per_host_rps: 50, max_pages: maxPages } }, { sink: new MemorySink(), throttle: new HostThrottle(), options: { retryDelayMs: 1 } })
+
+  it("reads an index's children only on the site's own origin, compared parsed, not by prefix", async () => {
+    const srv = await serve((url, host, res) => {
+      const xml = (body: string) => { res.writeHead(200, { 'content-type': 'application/xml' }); res.end(body); return true }
+      if (url === '/sitemap.xml') {
+        // Each hostile child starts with the site's origin as a string.
+        const children = [`http://${host}/own.xml`, `http://${host}@evil.example/s.xml`, `http://${host}.evil.example/s.xml`, `http://${host}evil/s.xml`]
+        return xml(`<sitemapindex>${children.map((c) => `<sitemap><loc>${c}</loc></sitemap>`).join('')}</sitemapindex>`)
+      }
+      if (url === '/own.xml') return xml(`<urlset><url><loc>http://${host}/listed</loc></url></urlset>`)
+      return false
+    })
+    try {
+      const r = await run(srv.at)
+      expect(r.site!.sitemapUrls).toEqual([`${srv.at}/sitemap.xml`, `${srv.at}/own.xml`])
+      expect(r.site!.edges.filter((e) => e.kind === 'sitemap').map((e) => e.to)).toEqual([`${srv.at}/listed`])
+    } finally { await srv.close() }
+  })
+
+  it('gunzips a .xml.gz sitemap by its magic bytes', async () => {
+    const srv = await serve((url, host, res) => {
+      if (url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`Sitemap: http://${host}/sitemap.xml.gz\n`); return true }
+      // Served as a file, not with Content-Encoding: the bytes on the wire are gzip.
+      if (url === '/sitemap.xml.gz') { res.writeHead(200, { 'content-type': 'application/x-gzip' }); res.end(gzipSync(`<urlset><url><loc>http://${host}/from-gz</loc></url></urlset>`)); return true }
+      if (url === '/sitemap.xml') { res.writeHead(404); res.end(); return true }
+      return false
+    })
+    try {
+      const r = await run(srv.at)
+      expect(r.site!.edges.filter((e) => e.kind === 'sitemap').map((e) => e.to)).toEqual([`${srv.at}/from-gz`])
+      expect(srv.asked).toContain('/from-gz')
+    } finally { await srv.close() }
+  })
+
+  it('stops a gzipped sitemap at the decompressed size limit (a gzip bomb)', async () => {
+    const entry = (host: string, i: number) => `<url><loc>http://${host}/b/${i}</loc></url>`
+    let bomb: Buffer | null = null
+    const srv = await serve((url, host, res) => {
+      if (url === '/sitemap.xml') {
+        // About 40 MB unzipped, well over the 10 MB limit, a few hundred KB on the wire.
+        bomb ??= gzipSync(`<urlset>${entry(host, 0)}${entry(host, 1)}${' '.repeat(40 * 1024 * 1024)}${entry(host, 2)}</urlset>`)
+        res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end(bomb); return true
+      }
+      return false
+    })
+    try {
+      const r = await run(srv.at)
+      expect(bomb!.byteLength).toBeLessThan(1024 * 1024)
+      // What came before the limit is read; what was past it is not.
+      expect(r.site!.edges.filter((e) => e.kind === 'sitemap').map((e) => e.to)).toEqual([`${srv.at}/b/0`, `${srv.at}/b/1`])
+    } finally { await srv.close() }
+  }, 30_000)
 })

@@ -47,7 +47,9 @@ export interface EngineOptions {
   retryDelayMs: number
   maxHtmlBytes: number
   maxRobotsBytes: number
+  /** Read from each sitemap; a gzipped one (`.xml.gz`, by its magic bytes) is capped at this both compressed and gunzipped. */
   maxSitemapBytes: number
+  /** Sitemaps read in all, index children included (only those on the site's own origin). */
   maxSitemaps: number
   /**
    * Sitemap entries kept, as a multiple of the page limit (at least 5,000).
@@ -513,11 +515,17 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
     const url = sitemapQueue.shift()!
     if (sitemapUrls.includes(url)) continue
     sitemapUrls.push(url)
-    const r = await requester.text(url, opts.maxSitemapBytes)
+    const r = await requester.text(url, opts.maxSitemapBytes, { gunzip: true })
     if (r.status === null || r.status >= 400 || !r.body) continue
     const parsed = parseSitemap(r.body)
     for (const loc of parsed.locs) {
-      if (parsed.isIndex) { if (loc.startsWith(origin)) sitemapQueue.push(loc) }
+      // V2-COR-14: an index's children by parsed origin (`example.com.evil.net` is not `example.com`),
+      // and no more of them queued than may be read.
+      if (parsed.isIndex) {
+        let same = false
+        try { same = isInternal(loc) } catch { /* not a URL */ }
+        if (same && sitemapUrls.length + sitemapQueue.length < opts.maxSitemaps) sitemapQueue.push(loc)
+      }
       else if (sitemapLocs.length < maxSitemapEntries) sitemapLocs.push({ loc, sitemap: url })
       else { sitemapTruncated = true; break }
     }
@@ -906,6 +914,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
     {
       status: stopReason ?? limitHit ? 'partial' : 'completed',
       ...(stopReason ?? limitHit ? { stop_reason: (stopReason ?? limitHit)! } : {}),
+      ...(site.sitemapTruncated ? { sitemap_truncated: true } : {}),
       pages: { crawled: pagesCrawled, failed: pagesFailed },
       links: { checked: targets.filter((o) => o.via !== 'skipped').length, broken: targets.filter(isBrokenOutcome).length },
     },

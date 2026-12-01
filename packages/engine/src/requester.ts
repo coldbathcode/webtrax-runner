@@ -74,7 +74,7 @@ const HTML = /text\/html|application\/xhtml\+xml/i
 /** One exchange, with what the retry logic needs to know. */
 type Attempt = Outcome & { retryAfter?: string | null; transientError?: boolean; location?: string | null; wireMs?: number; wallBy?: string; /** The host that walled (a redirect hop may be on another). */ wallHost?: string }
 
-interface OnceOptions { method: 'GET' | 'HEAD'; referer?: string | undefined; read: (contentType: string) => boolean; maxBytes: number; manual: boolean; userAgent?: string; /** Read 4xx and 5xx bodies too (an error page can be the evidence). */ readErrors?: boolean }
+interface OnceOptions { method: 'GET' | 'HEAD'; referer?: string | undefined; read: (contentType: string) => boolean; maxBytes: number; manual: boolean; userAgent?: string; /** Read 4xx and 5xx bodies too (an error page can be the evidence). */ readErrors?: boolean; /** Gunzip a body that starts with gzip's magic bytes (sitemaps). */ gunzip?: boolean }
 
 const headersObject = (h: { forEach(cb: (value: string, key: string) => void): void }) => {
   const out: Record<string, string> = {}
@@ -120,7 +120,7 @@ export function createRequester(o: RequesterOptions) {
       }
       if (response.status !== 429 && response.status < 500) o.throttle.observe(host, base.wireMs)
       if (x.method === 'GET' && (response.status < 300 || (x.readErrors && response.status >= 400)) && x.read(contentType ?? '')) {
-        const { text, truncated } = await readTextCapped(response, x.maxBytes)
+        const { text, truncated } = await readTextCapped(response, x.maxBytes, { gunzip: x.gunzip === true })
         return { ...base, body: text, truncated, timing: { ttfb, total: o.clock.now() - started } }
       }
       await discardBody(response)
@@ -199,9 +199,10 @@ export function createRequester(o: RequesterOptions) {
     /**
      * A plain-text resource (robots.txt, sitemaps): GET and read whatever it is, up to `maxBytes`, error
      * pages included: a hosting service says "nothing is set up here" with a 404 (takeover watch). Callers
-     * look at the status before trusting the body.
+     * look at the status before trusting the body. With `gunzip`, a gzipped file (`.xml.gz`) is
+     * gunzipped by its magic bytes, the output capped at `maxBytes` as well.
      */
-    text: (url: string, maxBytes = o.maxBodyBytes) => withRetries(() => once(url, { method: 'GET', read: () => true, maxBytes, manual: false, readErrors: true })),
+    text: (url: string, maxBytes = o.maxBodyBytes, opts: { gunzip?: boolean } = {}) => withRetries(() => once(url, { method: 'GET', read: () => true, maxBytes, manual: false, readErrors: true, gunzip: opts.gunzip === true })),
     /** The same URL asked for as another client (a phone's or a desktop's browser): GET, redirects followed, body not read. */
     as: (url: string, userAgent: string) => withRetries(() => once(url, { method: 'GET', read: () => false, maxBytes: 0, manual: false, userAgent })),
     /** A link target that will not be crawled: HEAD, then GET for statuses servers often get wrong on HEAD. */

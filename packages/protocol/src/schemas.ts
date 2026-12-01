@@ -300,6 +300,12 @@ export const SummaryRecord = z.object({
   robots: z.object({ status: z.int().min(100).max(599).nullable(), error: z.enum(FETCH_ERRORS).optional() }).optional(),
   /** Set when `status` is `partial`. */
   stop_reason: z.enum(STOP_REASONS).optional(),
+  /**
+   * The sitemaps listed more pages than a run keeps (at most
+   * max(5,000, 5 × `limits.max_pages`) entries, V2-COR-14): the rest were not
+   * read, so pages found only there may not have been checked.
+   */
+  sitemap_truncated: z.literal(true).optional(),
   started_at: IsoDateTime,
   finished_at: IsoDateTime,
   pages: z.object({ crawled: z.int().min(0), failed: z.int().min(0) }),

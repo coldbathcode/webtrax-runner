@@ -5,6 +5,7 @@
  * whole crawl. Counts decoded bytes (after gzip or brotli), so a small
  * compressed bomb cannot get past it.
  */
+import { constants, createGunzip } from 'node:zlib'
 import type { Response } from 'undici'
 
 /** Default cap for HTML pages: 5 MB (pipeline doc §2). */
@@ -67,10 +68,63 @@ export function decodeBody(bytes: Uint8Array, contentType: string | null | undef
   return new TextDecoder('utf-8').decode(bytes)
 }
 
-/** Reads a capped body and decodes it by its declared encoding (`decodeBody`). */
-export async function readTextCapped(response: Response, maxBytes = DEFAULT_MAX_BODY_BYTES): Promise<{ text: string; truncated: boolean }> {
-  const { bytes, truncated } = await readBodyCapped(response, maxBytes)
-  return { text: decodeBody(bytes, response.headers.get('content-type')), truncated }
+/** Whether bytes start with gzip's magic number (1f 8b). */
+export const isGzip = (bytes: Uint8Array) => bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
+
+/**
+ * Gunzips at most `maxBytes` of output (V2-COR-14): a small gzip bomb stops at
+ * the cap, and a stream cut short (the compressed body was itself capped) gives
+ * what it holds so far. Either way `truncated` says the rest was not read.
+ */
+export async function gunzipCapped(bytes: Uint8Array, maxBytes: number): Promise<CappedBody> {
+  const gunzip = createGunzip({ finishFlush: constants.Z_SYNC_FLUSH })
+  const chunks: Uint8Array[] = []
+  let size = 0
+  let truncated = false
+  const done = new Promise<void>((resolve) => {
+    gunzip.on('data', (chunk: Buffer) => {
+      if (truncated) return
+      const room = maxBytes - size
+      if (chunk.byteLength > room) {
+        chunks.push(chunk.subarray(0, room))
+        size += room
+        truncated = true
+        gunzip.destroy()
+        resolve()
+        return
+      }
+      chunks.push(chunk)
+      size += chunk.byteLength
+    })
+    gunzip.on('end', () => resolve())
+    gunzip.on('close', () => resolve())
+    // A corrupt or cut-short stream: keep what was decoded, and say it is not whole.
+    gunzip.on('error', () => { truncated = true; resolve() })
+  })
+  gunzip.end(bytes)
+  await done
+  const out = new Uint8Array(size)
+  let offset = 0
+  for (const c of chunks) {
+    out.set(c, offset)
+    offset += c.byteLength
+  }
+  return { bytes: out, truncated }
+}
+
+/**
+ * Reads a capped body and decodes it by its declared encoding (`decodeBody`).
+ * With `gunzip`, a body that starts with gzip's magic bytes (a `.xml.gz`
+ * sitemap, served as a file rather than with Content-Encoding) is gunzipped,
+ * its output capped at `maxBytes` too.
+ */
+export async function readTextCapped(response: Response, maxBytes = DEFAULT_MAX_BODY_BYTES, o: { gunzip?: boolean } = {}): Promise<{ text: string; truncated: boolean }> {
+  const read = await readBodyCapped(response, maxBytes)
+  if (o.gunzip && isGzip(read.bytes)) {
+    const { bytes, truncated } = await gunzipCapped(read.bytes, maxBytes)
+    return { text: decodeBody(bytes, null), truncated: truncated || read.truncated }
+  }
+  return { text: decodeBody(read.bytes, response.headers.get('content-type')), truncated: read.truncated }
 }
 
 /** Releases a response without reading it (non-HTML bodies, HEAD fallbacks). */

@@ -68,5 +68,8 @@ describe('what a run could not vouch for', () => {
     expect(caveatText({ ...base, stop_reason: 'page_limit', suites: [
       { id: 'links', version: '1', requires: ['http'] }, { id: 'a11y', version: '1', requires: ['http', 'browser'], complete: false, skipped: true }, { id: 'seo', version: '1', requires: ['http'], complete: false },
     ] })).toBe('Did not run: a11y. Ran with errors, so may have missed issues: seo. The site has more pages than this run may crawl: the rest were not checked.')
+    // V2-COR-14: a run that kept only part of its sitemaps says so, even when it finished.
+    expect(caveatText({ ...base, status: 'completed', stop_reason: undefined, sitemap_truncated: true, suites: [{ id: 'links', version: '1', requires: ['http'] }] }))
+      .toBe('The sitemaps list more pages than this run keeps (5,000, or five times the page limit if that is more): pages listed only past that point were not checked.')
   })
 })
