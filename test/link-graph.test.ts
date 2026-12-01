@@ -64,7 +64,8 @@ describe('impact_of_change from a run', () => {
     if (!r.found) throw new Error('not found')
     expect([...r.linked_from_pages.pages].sort()).toEqual(['/', '/about'])
     // /server-error answers 500 but is still a page the crawl reached only through /blog.
-    expect(r.cut_off_if_removed.pages).toEqual(['/blog/post-1', '/blog/post-2', '/server-error'])
+    // In crawl order, which depends on which page answered first: sorted, as above.
+    expect([...r.cut_off_if_removed.pages].sort()).toEqual(['/blog/post-1', '/blog/post-2', '/server-error'])
   })
 })
 

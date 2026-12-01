@@ -103,7 +103,8 @@ describe('webtrax mcp', () => {
     const impact = (await call(client, 'impact_of_change', { paths: ['/blog'] })).json()
     expect(impact).toMatchObject({ run_id: second.run_id, untrusted_content: true })
     expect([...impact.results[0].linked_from_pages.pages].sort()).toEqual(['/', '/about'])
-    expect(impact.results[0].cut_off_if_removed.pages).toEqual(['/blog/post-1', '/blog/post-2', '/server-error'])
+    // In crawl order, which depends on which page answered first: sorted, as above.
+    expect([...impact.results[0].cut_off_if_removed.pages].sort()).toEqual(['/blog/post-1', '/blog/post-2', '/server-error'])
     const debt = (await call(client, 'list_redirect_debt', {})).json()
     expect(debt.redirects).toEqual([expect.objectContaining({ address: '/old-page', redirects_to: '/about', hops: 1 })])
     const reach = (await call(client, 'rank_broken_links', { key_pages: ['/blog/post-2'] })).json()
