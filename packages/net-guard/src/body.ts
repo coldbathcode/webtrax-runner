@@ -5,7 +5,7 @@
  * whole crawl. Counts decoded bytes (after gzip or brotli), so a small
  * compressed bomb cannot get past it.
  */
-import { constants, createGunzip } from 'node:zlib'
+import { createGunzip } from 'node:zlib'
 import type { Response } from 'undici'
 
 /** Default cap for HTML pages: 5 MB (pipeline doc §2). */
@@ -77,7 +77,7 @@ export const isGzip = (bytes: Uint8Array) => bytes.length >= 2 && bytes[0] === 0
  * what it holds so far. Either way `truncated` says the rest was not read.
  */
 export async function gunzipCapped(bytes: Uint8Array, maxBytes: number): Promise<CappedBody> {
-  const gunzip = createGunzip({ finishFlush: constants.Z_SYNC_FLUSH })
+  const gunzip = createGunzip()
   const chunks: Uint8Array[] = []
   let size = 0
   let truncated = false
