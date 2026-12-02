@@ -88,7 +88,7 @@ export function phoneUserAgent(chromiumVersion: string): string {
 }
 
 /** Chrome's major version in user agents sent without a browser (HTTP checks by device). Bump with Playwright. */
-export const CHROME_MAJOR = '143'
+export const CHROME_MAJOR = '159'
 
 /** Chrome on a laptop's user agent, with the Webtrax token. */
 export function desktopUserAgent(chromiumVersion: string = CHROME_MAJOR): string {
