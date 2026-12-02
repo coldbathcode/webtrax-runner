@@ -2,7 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { crawl, HostThrottle, MemorySink, parseHtml } from '@webtrax/engine'
-import { CONTENT_RULES, contentSuite, copyrightYear, DUPLICATE_MAX_BITS, findPlaceholders, findTerms, groupDuplicates, readDictionary, simhash, updatedDate, visibleText, wordCount, type Fingerprint } from '../src'
+import { CONTENT_RULES, contentSuite, copyrightYear, DUPLICATE_MAX_BITS, findPlaceholders, GROUP_BUCKET_MAX, findTerms, groupDuplicates, readDictionary, simhash, updatedDate, visibleText, wordCount, type Fingerprint } from '../src'
 
 const doc = (body: string) => parseHtml(`<!doctype html><html lang="en"><head><title>T</title></head><body>${body}</body></html>`, 'https://site.example/').$
 const kinds = (text: string) => findPlaceholders(text).map((p) => p.kind)
@@ -170,6 +170,62 @@ describe('grouping alike pages', () => {
     const groups = await groupDuplicates(texts)
     expect(performance.now() - started).toBeLessThan(10_000)
     expect(groups.reduce((n, g) => n + g.length, 0)).toBe(20_000)
+  }, 30_000)
+
+  /** n first pages that all share band 0 (the top 16 bits) and are random elsewhere, each with up to 5 near copies. */
+  const crowded = (n: number, seed: number): Fingerprint[] =>
+    fixture(n, seed).map((p) => ({ ...p, hash: p.hash & 0xffff_ffff_ffffn }))
+
+  it('gives exactly the same groups while one band is shared by fewer than GROUP_BUCKET_MAX groups', async () => {
+    const texts = crowded(850, 3)
+    const groups = await groupDuplicates(texts)
+    expect(groups.length).toBeGreaterThan(GROUP_BUCKET_MAX / 2)
+    expect(groups.length).toBeLessThan(GROUP_BUCKET_MAX)
+    expect(urls(groups)).toEqual(urls(naive(texts)))
+  }, 30_000)
+
+  it('bounds the work when a site crafts thousands of groups into the same bands (issue #29)', async () => {
+    // Every 16-bit band is one of the 16 values whose nibbles are all 0 or all 1, so any two of these 65,536 hashes are
+    // 4 or more bits apart: every page is a group of its own, and each band value is shared by 4,096 groups.
+    const nib = Array.from({ length: 16 }, (_, v) => BigInt([0, 1, 2, 3].reduce((x, k) => x | ((v >> k) & 1 ? 0xf << (4 * k) : 0), 0)))
+    const texts: Fingerprint[] = []
+    for (let i = 0; i < 65_536; i++) {
+      const hash = (nib[(i >> 12) & 15]! << 48n) | (nib[(i >> 8) & 15]! << 32n) | (nib[(i >> 4) & 15]! << 16n) | nib[i & 15]!
+      texts.push({ url: `https://evil.example/${i.toString().padStart(6, '0')}`, hash, words: 100 })
+    }
+    // An exact copy of the last page, whose four buckets were all full when it started its group: the exact-hash index
+    // still finds it.
+    texts.push({ url: 'https://evil.example/~copy', hash: texts.at(-1)!.hash, words: 100 })
+    let beats = 0
+    let gap = 0
+    let last = performance.now()
+    const heartbeat = setInterval(() => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; beats++ }, 5)
+    const started = performance.now()
+    try {
+      const groups = await groupDuplicates(texts)
+      expect(groups).toHaveLength(65_536)
+      expect(groups.at(-1)!.map((p) => p.url)).toEqual(['https://evil.example/065535', 'https://evil.example/~copy'])
+    } finally {
+      clearInterval(heartbeat)
+    }
+    expect(performance.now() - started).toBeLessThan(10_000)
+    expect(beats).toBeGreaterThan(0)
+    expect(gap).toBeLessThan(1_000)
+  }, 60_000)
+
+  it('where a band is full, a page that shares only that band with its group may start its own (documented limit)', async () => {
+    // GROUP_BUCKET_MAX + 1 groups all in band 0 = 0; the last of them is not added to that bucket.
+    const r = rng(9)
+    const heads: Fingerprint[] = []
+    while (heads.length <= GROUP_BUCKET_MAX) heads.push({ url: `https://a.example/${heads.length.toString().padStart(5, '0')}`, hash: u64(r) & 0xffff_ffff_ffffn, words: 100 })
+    const last = heads.at(-1)!
+    // 3 bits from the last group's first page, one in each of bands 1 to 3, so band 0 is the only one they share.
+    const near = { url: 'https://a.example/~near', hash: last.hash ^ (1n << 0n) ^ (1n << 16n) ^ (1n << 32n), words: 100 }
+    const groups = await groupDuplicates([...heads, near])
+    const naiveGroups = naive([...heads, near])
+    // Comparing all puts it with the last group (unless an earlier random head is within 3 bits, which seed 9 avoids).
+    expect(naiveGroups.at(-1)!.map((p) => p.url)).toEqual([last.url, near.url])
+    expect(groups.at(-1)!.map((p) => p.url)).toEqual([near.url])
   }, 30_000)
 
   it('yields to the event loop while grouping, so the worker keeps sending heartbeats', async () => {

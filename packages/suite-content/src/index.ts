@@ -192,6 +192,11 @@ const popcount32 = (v: number) => {
 /** How many pages to group between yields to the event loop, so a worker's heartbeat timers keep running. */
 const GROUP_YIELD_EVERY = 500
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0))
+/**
+ * The most groups one band bucket holds (issue #29). Random hashes put about n / 65,536 groups in a bucket, so a
+ * 100,000-page site stays far below it; only text crafted to share a band fills one.
+ */
+export const GROUP_BUCKET_MAX = 512
 
 /**
  * Groups alike pages: each page, in URL order, joins the first group whose first page has a similar length and a
@@ -199,27 +204,44 @@ const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0))
  * DUPLICATE_MAX_BITS + 1 = 4 bands of 16: two hashes that differ in 3 bits or fewer agree on at least one whole band,
  * so a page is only compared with groups that share a band with it. That gives the same groups as comparing every
  * page with every group, without the quadratic cost on a large site (V2-COR-15). Yields to the event loop as it goes.
+ *
+ * Each bucket holds at most GROUP_BUCKET_MAX groups, so the work per page is bounded even when a site's text is made
+ * to put thousands of different groups in one band. Once a bucket is full, later groups are not added to it; they are
+ * still found through their other bands and, with the same hash, through an exact-hash index. So the groups can
+ * differ from comparing all only when more than GROUP_BUCKET_MAX groups share one band value, and then only for a page
+ * whose sole shared band with its group is a full one: it may start a group of its own or join a later matching one.
  */
 export async function groupDuplicates<T extends Fingerprint>(texts: readonly T[]): Promise<T[][]> {
   const pages = [...texts].sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))
   const groups: T[][] = []
-  const heads: { words: number; hi: number; lo: number }[] = []
+  // Each group's first page: its word count and its hash as two 32-bit halves.
+  let words = new Float64Array(1024)
+  let his = new Uint32Array(1024)
+  let los = new Uint32Array(1024)
   // Per band: the band's 16-bit value -> indexes of the groups whose first page has it, in ascending order.
   const bands = [new Map<number, number[]>(), new Map<number, number[]>(), new Map<number, number[]>(), new Map<number, number[]>()]
+  // The whole hash -> indexes of the groups whose first page has it, in ascending order. Groups that share one hash must
+  // differ in length by more than the 0.8 ratio from every earlier one, so there are few of them (at most 43 from 80 words
+  // to a million). Capped as well, only for pages of 0 words, which never match and so could pile up.
+  const exact = new Map<bigint, number[]>()
   for (let i = 0; i < pages.length; i++) {
     if (i > 0 && i % GROUP_YIELD_EVERY === 0) await yieldToLoop()
     const p = pages[i]!
     const hi = Number(BigInt.asUintN(32, p.hash >> 32n))
     const lo = Number(BigInt.asUintN(32, p.hash))
+    const key = BigInt.asUintN(64, p.hash)
     const keys = [hi >>> 16, hi & 0xffff, lo >>> 16, lo & 0xffff]
     let best = Infinity
-    for (let b = 0; b < 4; b++) {
-      for (const g of bands[b]!.get(keys[b]!) ?? []) {
+    for (let b = 0; b <= 4; b++) {
+      const list = b < 4 ? bands[b]!.get(keys[b]!) : exact.get(key)
+      if (!list) continue
+      for (let j = 0; j < list.length; j++) {
+        const g = list[j]!
         if (g >= best) break
-        const h = heads[g]!
+        const w = words[g]!
         // Written as !(… >= 0.8) like the old check, so two pages of 0 words (0 / 0 = NaN) never match.
-        if (!(Math.min(h.words, p.words) / Math.max(h.words, p.words) >= 0.8)) continue
-        if (popcount32((h.hi ^ hi) >>> 0) + popcount32((h.lo ^ lo) >>> 0) > DUPLICATE_MAX_BITS) continue
+        if (!(Math.min(w, p.words) / Math.max(w, p.words) >= 0.8)) continue
+        if (popcount32((his[g]! ^ hi) >>> 0) + popcount32((los[g]! ^ lo) >>> 0) > DUPLICATE_MAX_BITS) continue
         best = g
         break
       }
@@ -227,12 +249,23 @@ export async function groupDuplicates<T extends Fingerprint>(texts: readonly T[]
     if (best !== Infinity) { groups[best]!.push(p); continue }
     const g = groups.length
     groups.push([p])
-    heads.push({ words: p.words, hi, lo })
+    if (g === words.length) {
+      const grow = <A extends Float64Array | Uint32Array>(a: A, b: A) => (b.set(a), b)
+      words = grow(words, new Float64Array(g * 2))
+      his = grow(his, new Uint32Array(g * 2))
+      los = grow(los, new Uint32Array(g * 2))
+    }
+    words[g] = p.words
+    his[g] = hi
+    los[g] = lo
     for (let b = 0; b < 4; b++) {
       const list = bands[b]!.get(keys[b]!)
-      if (list) list.push(g)
-      else bands[b]!.set(keys[b]!, [g])
+      if (!list) bands[b]!.set(keys[b]!, [g])
+      else if (list.length < GROUP_BUCKET_MAX) list.push(g)
     }
+    const same = exact.get(key)
+    if (same) { if (same.length < GROUP_BUCKET_MAX) same.push(g) }
+    else exact.set(key, [g])
   }
   return groups
 }
