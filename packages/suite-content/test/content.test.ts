@@ -184,18 +184,11 @@ describe('grouping alike pages', () => {
     expect(urls(groups)).toEqual(urls(naive(texts)))
   }, 30_000)
 
-  it('bounds the work when a site crafts thousands of groups into the same bands (issue #29)', async () => {
-    // Every 16-bit band is one of the 16 values whose nibbles are all 0 or all 1, so any two of these 65,536 hashes are
-    // 4 or more bits apart: every page is a group of its own, and each band value is shared by 4,096 groups.
-    const nib = Array.from({ length: 16 }, (_, v) => BigInt([0, 1, 2, 3].reduce((x, k) => x | ((v >> k) & 1 ? 0xf << (4 * k) : 0), 0)))
-    const texts: Fingerprint[] = []
-    for (let i = 0; i < 65_536; i++) {
-      const hash = (nib[(i >> 12) & 15]! << 48n) | (nib[(i >> 8) & 15]! << 32n) | (nib[(i >> 4) & 15]! << 16n) | nib[i & 15]!
-      texts.push({ url: `https://evil.example/${i.toString().padStart(6, '0')}`, hash, words: 100 })
-    }
-    // An exact copy of the last page, whose four buckets were all full when it started its group: the exact-hash index
-    // still finds it.
-    texts.push({ url: 'https://evil.example/~copy', hash: texts.at(-1)!.hash, words: 100 })
+  it('bounds the work when a site crafts thousands of groups into one band (issue #29)', async () => {
+    // 32,768 pages that all share band 0 and are random elsewhere, so nearly each is a group of its own: comparing each page
+    // with the whole bucket would be about 5 × 10^8 comparisons (37 s in the #28 review); with the cap it is 512 per page.
+    const r = rng(29)
+    const texts: Fingerprint[] = Array.from({ length: 32_768 }, (_, i) => ({ url: `https://evil.example/${i.toString().padStart(6, '0')}`, hash: u64(r) & 0xffff_ffff_ffffn, words: 100 }))
     let beats = 0
     let gap = 0
     let last = performance.now()
@@ -203,14 +196,32 @@ describe('grouping alike pages', () => {
     const started = performance.now()
     try {
       const groups = await groupDuplicates(texts)
-      expect(groups).toHaveLength(65_536)
-      expect(groups.at(-1)!.map((p) => p.url)).toEqual(['https://evil.example/065535', 'https://evil.example/~copy'])
+      expect(groups.reduce((n, g) => n + g.length, 0)).toBe(32_768)
+      expect(groups.length).toBeGreaterThan(32_700)
     } finally {
       clearInterval(heartbeat)
     }
     expect(performance.now() - started).toBeLessThan(10_000)
     expect(beats).toBeGreaterThan(0)
     expect(gap).toBeLessThan(1_000)
+  }, 60_000)
+
+  it('still finds an exact copy of a group whose four bands are all full', async () => {
+    // Every 16-bit band is one of the 16 values whose nibbles are all 0 or all 1, so any two of these hashes are 4 or
+    // more bits apart and every page is a group of its own. Multiplying by an odd number spreads them over every band.
+    const nib = Array.from({ length: 16 }, (_, v) => BigInt([0, 1, 2, 3].reduce((x, k) => x | ((v >> k) & 1 ? 0xf << (4 * k) : 0), 0)))
+    const hashes = Array.from({ length: 12_000 }, (_, i) => {
+      const j = Math.imul(i, 40_503) & 0xffff
+      return (nib[(j >> 12) & 15]! << 48n) | (nib[(j >> 8) & 15]! << 32n) | (nib[(j >> 4) & 15]! << 16n) | nib[j & 15]!
+    })
+    const texts: Fingerprint[] = hashes.map((hash, i) => ({ url: `https://evil.example/${i.toString().padStart(6, '0')}`, hash, words: 100 }))
+    // The last page's four band values were each already held by more than GROUP_BUCKET_MAX earlier groups.
+    const band = (h: bigint, b: number) => Number((h >> BigInt(16 * b)) & 0xffffn)
+    for (let b = 0; b < 4; b++) expect(hashes.slice(0, -1).filter((h) => band(h, b) === band(hashes.at(-1)!, b)).length).toBeGreaterThan(GROUP_BUCKET_MAX)
+    texts.push({ url: 'https://evil.example/~copy', hash: hashes.at(-1)!, words: 100 })
+    const groups = await groupDuplicates(texts)
+    expect(groups).toHaveLength(12_000)
+    expect(groups.at(-1)!.map((p) => p.url)).toEqual(['https://evil.example/011999', 'https://evil.example/~copy'])
   }, 60_000)
 
   it('where a band is full, a page that shares only that band with its group may start its own (documented limit)', async () => {
