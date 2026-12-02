@@ -827,6 +827,8 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
             await throttle.wait(host, spec.limits.per_host_rps, internal.signal)
             const context = await browser.newContext({
               serviceWorkers: 'block', acceptDownloads: false, viewport: profile.viewport, deviceScaleFactor: profile.pixelRatio, hasTouch: profile.touch,
+              // window.screen at the profile's size in every engine (Playwright 1.65's Firefox otherwise reports its own default, 1366).
+              screen: profile.viewport,
               // Firefox has no mobile mode; Chromium and WebKit do.
               ...(profile.engine === 'firefox' ? {} : { isMobile: profile.form === 'phone' }),
               // Each browser's own string with the Webtrax token (Chromium's desktop: the bot's); a user agent the spec sets is sent as it is.
