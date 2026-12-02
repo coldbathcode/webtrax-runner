@@ -37,7 +37,7 @@ export const CONTENT_RULES = [
 export const EMPTY_PAGE_WORDS = 20
 /** Pages shorter than this are not compared with each other: short pages share most of their words by chance. */
 export const DUPLICATE_MIN_WORDS = 80
-/** Of 64 fingerprint bits, how many may differ for two texts to count as the same (about 95% alike). */
+/** Of 64 fingerprint bits, how many may differ for two texts to count as the same (about 95% alike). groupDuplicates splits the bits into this many plus one bands, which is 4 bands of 16. */
 export const DUPLICATE_MAX_BITS = 3
 const MAX_EVIDENCE_URLS = 10
 
@@ -180,11 +180,65 @@ export function simhash(text: string): bigint {
   for (let b = 0; b < 64; b++) if (weights[b]! > 0) out |= 1n << BigInt(b)
   return out
 }
-const bitsApart = (a: bigint, b: bigint) => { let x = a ^ b; let n = 0; while (x) { n += Number(x & 1n); x >>= 1n } return n }
+
+/** A page whose main text can be compared with others. */
+export interface Fingerprint { url: string; hash: bigint; words: number }
+
+const popcount32 = (v: number) => {
+  v -= (v >>> 1) & 0x55555555
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333)
+  return (Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24)
+}
+/** How many pages to group between yields to the event loop, so a worker's heartbeat timers keep running. */
+const GROUP_YIELD_EVERY = 500
+const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0))
+
+/**
+ * Groups alike pages: each page, in URL order, joins the first group whose first page has a similar length and a
+ * SimHash within DUPLICATE_MAX_BITS bits, so the result never depends on crawl timing. The 64 bits are split into
+ * DUPLICATE_MAX_BITS + 1 = 4 bands of 16: two hashes that differ in 3 bits or fewer agree on at least one whole band,
+ * so a page is only compared with groups that share a band with it. That gives the same groups as comparing every
+ * page with every group, without the quadratic cost on a large site (V2-COR-15). Yields to the event loop as it goes.
+ */
+export async function groupDuplicates<T extends Fingerprint>(texts: readonly T[]): Promise<T[][]> {
+  const pages = [...texts].sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))
+  const groups: T[][] = []
+  const heads: { words: number; hi: number; lo: number }[] = []
+  // Per band: the band's 16-bit value -> indexes of the groups whose first page has it, in ascending order.
+  const bands = [new Map<number, number[]>(), new Map<number, number[]>(), new Map<number, number[]>(), new Map<number, number[]>()]
+  for (let i = 0; i < pages.length; i++) {
+    if (i > 0 && i % GROUP_YIELD_EVERY === 0) await yieldToLoop()
+    const p = pages[i]!
+    const hi = Number(BigInt.asUintN(32, p.hash >> 32n))
+    const lo = Number(BigInt.asUintN(32, p.hash))
+    const keys = [hi >>> 16, hi & 0xffff, lo >>> 16, lo & 0xffff]
+    let best = Infinity
+    for (let b = 0; b < 4; b++) {
+      for (const g of bands[b]!.get(keys[b]!) ?? []) {
+        if (g >= best) break
+        const h = heads[g]!
+        if (Math.min(h.words, p.words) / Math.max(h.words, p.words) < 0.8) continue
+        if (popcount32((h.hi ^ hi) >>> 0) + popcount32((h.lo ^ lo) >>> 0) > DUPLICATE_MAX_BITS) continue
+        best = g
+        break
+      }
+    }
+    if (best !== Infinity) { groups[best]!.push(p); continue }
+    const g = groups.length
+    groups.push([p])
+    heads.push({ words: p.words, hi, lo })
+    for (let b = 0; b < 4; b++) {
+      const list = bands[b]!.get(keys[b]!)
+      if (list) list.push(g)
+      else bands[b]!.set(keys[b]!, [g])
+    }
+  }
+  return groups
+}
 
 interface Seen {
   /** Per page with enough text to compare: its fingerprint, unless it names another URL as canonical. */
-  texts: { url: string; hash: bigint; words: number }[]
+  texts: Fingerprint[]
   copyright: { year: number; quote: string; url: string; pages: number } | null
 }
 const seen = new WeakMap<SuiteCtx, Seen>()
@@ -264,15 +318,7 @@ export const contentSuite: CheckSuite = {
       })
     }
 
-    // Groups of alike pages: each page joins the first group it matches, in URL order, so the result never depends on crawl timing.
-    const pages = [...state.texts].sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))
-    const groups: (typeof pages)[] = []
-    for (const p of pages) {
-      const g = groups.find((x) => bitsApart(x[0]!.hash, p.hash) <= DUPLICATE_MAX_BITS && Math.min(x[0]!.words, p.words) / Math.max(x[0]!.words, p.words) >= 0.8)
-      if (g) g.push(p)
-      else groups.push([p])
-    }
-    for (const g of groups) {
+    for (const g of await groupDuplicates(state.texts)) {
       if (g.length < 2) continue
       const [first, ...rest] = g
       await ctx.emit({

@@ -2,7 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { crawl, HostThrottle, MemorySink, parseHtml } from '@webtrax/engine'
-import { CONTENT_RULES, contentSuite, copyrightYear, findPlaceholders, findTerms, readDictionary, simhash, updatedDate, visibleText, wordCount } from '../src'
+import { CONTENT_RULES, contentSuite, copyrightYear, DUPLICATE_MAX_BITS, findPlaceholders, findTerms, groupDuplicates, readDictionary, simhash, updatedDate, visibleText, wordCount, type Fingerprint } from '../src'
 
 const doc = (body: string) => parseHtml(`<!doctype html><html lang="en"><head><title>T</title></head><body>${body}</body></html>`, 'https://site.example/').$
 const kinds = (text: string) => findPlaceholders(text).map((p) => p.kind)
@@ -113,6 +113,72 @@ describe('alike texts', () => {
     const other = Array.from({ length: 120 }, (_, i) => `apple${i} pear${i % 5} plum${(i * 3) % 13}`).join(' ')
     expect(bits(simhash(base), simhash(other))).toBeGreaterThan(12)
   })
+})
+
+describe('grouping alike pages', () => {
+  // A seeded generator, so a failure can be replayed.
+  const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32 }
+  const u64 = (r: () => number) => (BigInt(Math.floor(r() * 2 ** 32)) << 32n) | BigInt(Math.floor(r() * 2 ** 32))
+  const flip = (h: bigint, r: () => number, n: number) => { for (let i = 0; i < n; i++) h ^= 1n << BigInt(Math.floor(r() * 64)); return h }
+  /** Pages in families: each family has copies of one text with a few bits flipped and lengths that vary, so some copies fall just outside a group. */
+  const fixture = (n: number, seed: number): Fingerprint[] => {
+    const r = rng(seed)
+    const out: Fingerprint[] = []
+    while (out.length < n) {
+      const hash = u64(r)
+      const words = 80 + Math.floor(r() * 2000)
+      const copies = Math.floor(r() * 6)
+      for (let c = 0; c <= copies && out.length < n; c++) {
+        out.push({ url: `https://site.example/p/${Math.floor(r() * 1e9).toString(36)}-${out.length}`, hash: c ? flip(hash, r, Math.floor(r() * 6)) : hash, words: c ? Math.max(80, Math.round(words * (0.7 + r() * 0.5))) : words })
+      }
+    }
+    return out
+  }
+  /** The grouping as it was before V2-COR-15: every page against every group. */
+  const naive = (texts: Fingerprint[]) => {
+    const bits = (a: bigint, b: bigint) => [...(a ^ b).toString(2)].filter((c) => c === '1').length
+    const groups: Fingerprint[][] = []
+    for (const p of [...texts].sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))) {
+      const g = groups.find((x) => bits(x[0]!.hash, p.hash) <= DUPLICATE_MAX_BITS && Math.min(x[0]!.words, p.words) / Math.max(x[0]!.words, p.words) >= 0.8)
+      if (g) g.push(p)
+      else groups.push([p])
+    }
+    return groups
+  }
+  const urls = (gs: Fingerprint[][]) => gs.map((g) => g.map((p) => p.url))
+
+  it('gives exactly the groups that comparing every page with every group gives', async () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const texts = fixture(600, seed)
+      const groups = await groupDuplicates(texts)
+      expect(urls(groups), `seed ${seed}`).toEqual(urls(naive(texts)))
+      expect(groups.some((g) => g.length > 1)).toBe(true)
+    }
+    // Hashes 3 bits apart in three different bands still meet in the fourth; 4 bits apart do not group.
+    const one = { url: 'https://a.example/1', hash: 0n, words: 100 }
+    expect(urls(await groupDuplicates([one, { url: 'https://a.example/2', hash: (1n << 0n) | (1n << 16n) | (1n << 32n), words: 100 }]))).toHaveLength(1)
+    expect(urls(await groupDuplicates([one, { url: 'https://a.example/2', hash: (1n << 0n) | (1n << 16n) | (1n << 32n) | (1n << 48n), words: 100 }]))).toHaveLength(2)
+  }, 30_000)
+
+  it('groups 20,000 pages in well under 10 seconds (V2-COR-15)', async () => {
+    const texts = fixture(20_000, 42)
+    const started = performance.now()
+    const groups = await groupDuplicates(texts)
+    expect(performance.now() - started).toBeLessThan(10_000)
+    expect(groups.reduce((n, g) => n + g.length, 0)).toBe(20_000)
+  }, 30_000)
+
+  it('yields to the event loop while grouping, so the worker keeps sending heartbeats', async () => {
+    let beats = 0
+    // The worker's lease heartbeat is a setInterval in the same process.
+    const heartbeat = setInterval(() => { beats++ }, 1)
+    try {
+      await groupDuplicates(fixture(20_000, 7))
+    } finally {
+      clearInterval(heartbeat)
+    }
+    expect(beats).toBeGreaterThan(0)
+  }, 30_000)
 })
 
 const para = (seed: string, n = 30) => Array.from({ length: n }, (_, i) => `${seed} sentence number ${i} talks about ${seed}${i * 3} and ${seed}${i * 7}.`).join(' ')
