@@ -74,7 +74,7 @@ const HTML = /text\/html|application\/xhtml\+xml/i
 /** One exchange, with what the retry logic needs to know. */
 type Attempt = Outcome & { retryAfter?: string | null; transientError?: boolean; location?: string | null; wireMs?: number; wallBy?: string; /** The host that walled (a redirect hop may be on another). */ wallHost?: string }
 
-interface OnceOptions { method: 'GET' | 'HEAD'; referer?: string | undefined; read: (contentType: string) => boolean; maxBytes: number; manual: boolean; userAgent?: string; /** Read 4xx and 5xx bodies too (an error page can be the evidence). */ readErrors?: boolean; /** Gunzip a body that starts with gzip's magic bytes (sitemaps). */ gunzip?: boolean }
+interface OnceOptions { method: 'GET' | 'HEAD'; referer?: string | undefined; read: (contentType: string) => boolean; maxBytes: number; manual: boolean; userAgent?: string; /** Read 4xx and 5xx bodies too (an error page can be the evidence). */ readErrors?: boolean; /** Gunzip a body that starts with gzip's magic bytes (sitemaps). */ gunzip?: boolean; /** Read the body only when the redirects ended at a URL this accepts. */ readFrom?: (finalUrl: string) => boolean }
 
 const headersObject = (h: { forEach(cb: (value: string, key: string) => void): void }) => {
   const out: Record<string, string> = {}
@@ -119,7 +119,7 @@ export function createRequester(o: RequesterOptions) {
         return { ...base, wallBy, wallHost: host, timing: { ttfb, total: o.clock.now() - started } }
       }
       if (response.status !== 429 && response.status < 500) o.throttle.observe(host, base.wireMs)
-      if (x.method === 'GET' && (response.status < 300 || (x.readErrors && response.status >= 400)) && x.read(contentType ?? '')) {
+      if (x.method === 'GET' && (response.status < 300 || (x.readErrors && response.status >= 400)) && x.read(contentType ?? '') && (!x.readFrom || x.readFrom(finalUrl))) {
         const { text, truncated } = await readTextCapped(response, x.maxBytes, { gunzip: x.gunzip === true })
         return { ...base, body: text, truncated, timing: { ttfb, total: o.clock.now() - started } }
       }
@@ -200,9 +200,11 @@ export function createRequester(o: RequesterOptions) {
      * A plain-text resource (robots.txt, sitemaps): GET and read whatever it is, up to `maxBytes`, error
      * pages included: a hosting service says "nothing is set up here" with a 404 (takeover watch). Callers
      * look at the status before trusting the body. With `gunzip`, a gzipped file (`.xml.gz`) is
-     * gunzipped by its magic bytes, the output capped at `maxBytes` as well.
+     * gunzipped by its magic bytes, the output capped at `maxBytes` as well. With `readFrom`, the body
+     * is read only when the redirects ended at a URL it accepts (a sitemap moved to another origin is not).
      */
-    text: (url: string, maxBytes = o.maxBodyBytes, opts: { gunzip?: boolean } = {}) => withRetries(() => once(url, { method: 'GET', read: () => true, maxBytes, manual: false, readErrors: true, gunzip: opts.gunzip === true })),
+    text: (url: string, maxBytes = o.maxBodyBytes, opts: { gunzip?: boolean; readFrom?: (finalUrl: string) => boolean } = {}) =>
+      withRetries(() => once(url, { method: 'GET', read: () => true, maxBytes, manual: false, readErrors: true, gunzip: opts.gunzip === true, ...(opts.readFrom ? { readFrom: opts.readFrom } : {}) })),
     /** The same URL asked for as another client (a phone's or a desktop's browser): GET, redirects followed, body not read. */
     as: (url: string, userAgent: string) => withRetries(() => once(url, { method: 'GET', read: () => false, maxBytes: 0, manual: false, userAgent })),
     /** A link target that will not be crawled: HEAD, then GET for statuses servers often get wrong on HEAD. */

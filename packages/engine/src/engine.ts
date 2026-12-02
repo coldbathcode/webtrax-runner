@@ -32,7 +32,7 @@ import { linkRecords } from './links'
 import { rdapRegistration, systemDns, type Lookups } from './lookups'
 import { createRequester, type Outcome, type Requester } from './requester'
 import { ALLOW_ALL, parseRobots, type Robots } from './robots'
-import { parseSitemap } from './sitemap'
+import { isSitemapIndex, parseSitemap } from './sitemap'
 import { MemorySink, type Sink } from './sink'
 import type { BrowserPage, CheckSuite, FindingInput, SuiteCtx } from './suite'
 import { readRenderedLinks, type RenderedLinks } from './rendered-links'
@@ -511,23 +511,24 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
   })
   const maxSitemapEntries = Math.max(5_000, spec.limits.max_pages * opts.sitemapEntriesPerPage)
   let sitemapTruncated = false
+  // V2-COR-14: a sitemap is read only where it ends up on the site's own origin (a redirect elsewhere is not followed into),
+  // and an index's children only on that origin, compared parsed (`example.com.evil.net` is not `example.com`).
+  const sameOrigin = (url: string) => { try { return isInternal(url) } catch { return false } }
   while (sitemapQueue.length && sitemapUrls.length < opts.maxSitemaps && !stopReason && !sitemapTruncated) {
     const url = sitemapQueue.shift()!
     if (sitemapUrls.includes(url)) continue
     sitemapUrls.push(url)
-    const r = await requester.text(url, opts.maxSitemapBytes, { gunzip: true })
-    if (r.status === null || r.status >= 400 || !r.body) continue
-    const parsed = parseSitemap(r.body)
-    for (const loc of parsed.locs) {
-      // V2-COR-14: an index's children by parsed origin (`example.com.evil.net` is not `example.com`),
-      // and no more of them queued than may be read.
-      if (parsed.isIndex) {
-        let same = false
-        try { same = isInternal(loc) } catch { /* not a URL */ }
-        if (same && sitemapUrls.length + sitemapQueue.length < opts.maxSitemaps) sitemapQueue.push(loc)
-      }
-      else if (sitemapLocs.length < maxSitemapEntries) sitemapLocs.push({ loc, sitemap: url })
-      else { sitemapTruncated = true; break }
+    const r = await requester.text(url, opts.maxSitemapBytes, { gunzip: true, readFrom: sameOrigin })
+    if (r.status === null || r.status >= 400 || !r.body || !sameOrigin(r.finalUrl)) continue
+    // Parsing stops at what may still be kept: no more children queued than may be read, no more entries than the cap.
+    if (isSitemapIndex(r.body)) {
+      const known = (loc: string) => sitemapUrls.includes(loc) || sitemapQueue.includes(loc)
+      const room = opts.maxSitemaps - sitemapUrls.length - sitemapQueue.length
+      sitemapQueue.push(...parseSitemap(r.body, { max: room, keep: (loc) => sameOrigin(loc) && !known(loc) }).locs)
+    } else {
+      const parsed = parseSitemap(r.body, { max: maxSitemapEntries - sitemapLocs.length })
+      for (const loc of parsed.locs) sitemapLocs.push({ loc, sitemap: url })
+      if (parsed.more) sitemapTruncated = true
     }
   }
 

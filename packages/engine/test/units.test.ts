@@ -73,8 +73,16 @@ describe('robots.txt', () => {
 describe('sitemaps', () => {
   it('extracts and decodes locs, and tells an index from a urlset', () => {
     expect(parseSitemap('<urlset><url><loc> https://s.test/a?x=1&amp;y=2 </loc></url><url><loc>https://s.test/a?x=1&amp;y=2</loc></url></urlset>'))
-      .toEqual({ isIndex: false, locs: ['https://s.test/a?x=1&y=2'] })
+      .toEqual({ isIndex: false, locs: ['https://s.test/a?x=1&y=2'], more: false })
     expect(parseSitemap('<sitemapindex><sitemap><loc>https://s.test/s1.xml</loc></sitemap></sitemapindex>').isIndex).toBe(true)
+  })
+
+  it('stops at max, counting only distinct locs it keeps, and says there were more (V2-COR-14)', () => {
+    const xml = `<urlset>${['a', 'a', 'x/1', 'b', 'x/2', 'c', 'd'].map((p) => `<url><loc>https://s.test/${p}</loc></url>`).join('')}</urlset>`
+    const keep = (loc: string) => !loc.includes('/x/')
+    expect(parseSitemap(xml, { max: 3, keep })).toEqual({ isIndex: false, locs: ['https://s.test/a', 'https://s.test/b', 'https://s.test/c'], more: true })
+    expect(parseSitemap(xml, { max: 4, keep })).toEqual({ isIndex: false, locs: ['https://s.test/a', 'https://s.test/b', 'https://s.test/c', 'https://s.test/d'], more: false })
+    expect(parseSitemap(xml, { max: 0 })).toMatchObject({ locs: [], more: true })
   })
 })
 

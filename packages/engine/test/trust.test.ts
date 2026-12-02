@@ -229,6 +229,37 @@ describe('a hostile sitemap (V2-COR-14)', () => {
     } finally { await srv.close() }
   })
 
+  it('does not read a sitemap, or an index child, that redirects to another origin', async () => {
+    // Same scheme and host, another port: another origin. What it serves points back into the site
+    // being scanned (off-origin entries were dropped already), so reading it would plant pages and sitemaps.
+    let target = ''
+    const elsewhere = await serve((url, _host, res) => {
+      res.writeHead(200, { 'content-type': 'application/xml' })
+      res.end(url === '/index.xml'
+        ? `<sitemapindex><sitemap><loc>${target}/planted.xml</loc></sitemap></sitemapindex>`
+        : `<urlset><url><loc>${target}/planted</loc></url></urlset>`)
+      return true
+    })
+    const srv = await serve((url, host, res) => {
+      const xml = (body: string) => { res.writeHead(200, { 'content-type': 'application/xml' }); res.end(body); return true }
+      if (url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`Sitemap: http://${host}/moved.xml\n`); return true }
+      if (url === '/sitemap.xml') return xml(`<sitemapindex><sitemap><loc>http://${host}/child.xml</loc></sitemap><sitemap><loc>http://${host}/own.xml</loc></sitemap></sitemapindex>`)
+      if (url === '/moved.xml') { res.writeHead(301, { location: `${elsewhere.at}/index.xml` }); res.end(); return true }
+      if (url === '/child.xml') { res.writeHead(302, { location: `${elsewhere.at}/s.xml` }); res.end(); return true }
+      if (url === '/own.xml') return xml(`<urlset><url><loc>http://${host}/listed</loc></url></urlset>`)
+      if (url === '/planted.xml') return xml(`<urlset><url><loc>http://${host}/planted-too</loc></url></urlset>`)
+      return false
+    })
+    target = srv.at
+    try {
+      const r = await run(srv.at)
+      expect(r.site!.edges.filter((e) => e.kind === 'sitemap').map((e) => e.to)).toEqual([`${srv.at}/listed`])
+      expect(r.site!.sitemapUrls).toEqual([`${srv.at}/sitemap.xml`, `${srv.at}/moved.xml`, `${srv.at}/child.xml`, `${srv.at}/own.xml`])
+      expect(srv.asked).not.toContain('/planted')
+      expect(srv.asked).not.toContain('/planted.xml')
+    } finally { await srv.close(); await elsewhere.close() }
+  })
+
   it('gunzips a .xml.gz sitemap by its magic bytes', async () => {
     const srv = await serve((url, host, res) => {
       if (url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`Sitemap: http://${host}/sitemap.xml.gz\n`); return true }
