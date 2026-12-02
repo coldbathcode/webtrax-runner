@@ -75,7 +75,7 @@ runs:
         BIN: ${{ steps.install.outputs.bin }}
       run: |
         if [ -n "$BIN" ] && [ -x "$BIN/playwright-core" ]; then "$BIN/playwright-core" install --with-deps chromium
-        else cd "$RUNNER_TEMP" && npx -y playwright-core@1.57.0 install --with-deps chromium; fi
+        else cd "$RUNNER_TEMP" && npx -y playwright-core@1.65.1 install --with-deps chromium; fi
     - id: check
       name: webtrax check
       shell: bash

@@ -11,14 +11,14 @@ import type { Browser } from 'playwright-core'
 
 export class BrowserUnavailableError extends Error {
   constructor(cause: string) {
-    super(`The accessibility and performance suites need Chromium. Install it with "npx playwright@1.57.0 install chromium", or install Google Chrome. (${cause})`)
+    super(`The accessibility and performance suites need Chromium. Install it with "npx playwright@1.65.1 install chromium", or install Google Chrome. (${cause})`)
     this.name = 'BrowserUnavailableError'
   }
 }
 
 export class EngineUnavailableError extends Error {
   constructor(engine: BrowserEngine, cause: string) {
-    super(`Loading pages in ${engine === 'webkit' ? 'WebKit' : 'Firefox'} needs it installed: "npx playwright@1.57.0 install ${engine}". (${cause})`)
+    super(`Loading pages in ${engine === 'webkit' ? 'WebKit' : 'Firefox'} needs it installed: "npx playwright@1.65.1 install ${engine}". (${cause})`)
     this.name = 'EngineUnavailableError'
   }
 }

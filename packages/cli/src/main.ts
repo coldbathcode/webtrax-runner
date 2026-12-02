@@ -277,7 +277,7 @@ async function doctor(io: Io): Promise<number> {
     await browser.close()
     results.push({ ok: true, what: 'Chromium or Chrome for --browser (a11y, performance)' })
   } catch {
-    results.push({ ok: false, what: 'Chromium or Chrome for --browser (a11y, performance)', fix: 'Optional. Install with "npx playwright@1.57.0 install chromium", or install Google Chrome.' })
+    results.push({ ok: false, what: 'Chromium or Chrome for --browser (a11y, performance)', fix: 'Optional. Install with "npx playwright@1.65.1 install chromium", or install Google Chrome.' })
   }
   try {
     mkdirSync(join(io.cwd, '.webtrax'), { recursive: true })

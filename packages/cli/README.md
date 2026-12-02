@@ -9,7 +9,7 @@ npx @webtrax/cli check http://localhost:3000 --stdout md          # Markdown for
 claude mcp add webtrax -- npx -y @webtrax/cli mcp                 # local MCP server for Claude Code
 ```
 
-Reports go to `.webtrax/runs/<time>/` (`report.html`, `report.md`, `run.ndjson`; `--reports sarif,junit` for code scanning and CI dashboards). Exit codes: 0 ok, 1 findings at or above `--fail-on` (default high), 2 usage error, 3 site unreachable. Needs Node.js 22.19+; `--browser` also needs Chromium (`npx playwright@1.57.0 install chromium`) or Google Chrome.
+Reports go to `.webtrax/runs/<time>/` (`report.html`, `report.md`, `run.ndjson`; `--reports sarif,junit` for code scanning and CI dashboards). Exit codes: 0 ok, 1 findings at or above `--fail-on` (default high), 2 usage error, 3 site unreachable. Needs Node.js 22.19+; `--browser` also needs Chromium (`npx playwright@1.65.1 install chromium`) or Google Chrome.
 
 **Docs:** https://docs.webtrax.dev/ · **Rules:** https://docs.webtrax.dev/rules/ · **Source:** https://github.com/coldbathcode/webtrax-runner
 

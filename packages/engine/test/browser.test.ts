@@ -374,7 +374,7 @@ describe('browser stage in other engines (C06.10 slice d)', () => {
       const r = await crawl({ spec_version: 1, job_id: 'f', target: { start_url: `${origin}/` }, scope: { allow_private: true }, limits: { per_host_rps: 50 }, suites: { performance: { enabled: true } }, browser: { profiles: ['desktop', 'firefox-desktop', 'webkit-desktop'] } },
         { sink: new MemorySink(), throttle: new HostThrottle(), suites: [suite], options: { traces: false, renderedLinks: false } })
       expect(seen).toEqual(['desktop', 'webkit-desktop'])
-      expect(r.suiteErrors).toEqual([expect.objectContaining({ suite: 'performance', hook: 'browser', message: expect.stringContaining('npx playwright@1.57.0 install firefox') })])
+      expect(r.suiteErrors).toEqual([expect.objectContaining({ suite: 'performance', hook: 'browser', message: expect.stringContaining('npx playwright@1.65.1 install firefox') })])
       expect(r.summary.suites[0]).toMatchObject({ complete: false })
     } finally {
       firefox.launch = real

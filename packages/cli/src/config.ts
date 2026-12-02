@@ -265,7 +265,7 @@ suites:
   links: { enabled: true }
   security: { enabled: true }
   seo: { enabled: true }
-  # Need Chromium (npx playwright@1.57.0 install chromium, or Google Chrome):
+  # Need Chromium (npx playwright@1.65.1 install chromium, or Google Chrome):
   a11y: { enabled: false }
   performance: { enabled: false }
 
