@@ -239,6 +239,18 @@ describe('grouping alike pages', () => {
     expect(groups.at(-1)!.map((p) => p.url)).toEqual([near.url])
   }, 30_000)
 
+  it('gives exactly the same groups when a band holds exactly GROUP_BUCKET_MAX groups', async () => {
+    // The same heads as above but one fewer, so the bucket is full but nothing was left out of it.
+    const r = rng(9)
+    const heads: Fingerprint[] = []
+    while (heads.length < GROUP_BUCKET_MAX) heads.push({ url: `https://a.example/${heads.length.toString().padStart(5, '0')}`, hash: u64(r) & 0xffff_ffff_ffffn, words: 100 })
+    const last = heads.at(-1)!
+    const near = { url: 'https://a.example/~near', hash: last.hash ^ (1n << 0n) ^ (1n << 16n) ^ (1n << 32n), words: 100 }
+    const groups = await groupDuplicates([...heads, near])
+    expect(urls(groups)).toEqual(urls(naive([...heads, near])))
+    expect(groups.at(-1)!.map((p) => p.url)).toEqual([last.url, near.url])
+  }, 30_000)
+
   it('yields to the event loop while grouping, so the worker keeps sending heartbeats', async () => {
     let beats = 0
     // The worker's lease heartbeat is a setInterval in the same process.
