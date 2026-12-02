@@ -217,7 +217,8 @@ export async function groupDuplicates<T extends Fingerprint>(texts: readonly T[]
       for (const g of bands[b]!.get(keys[b]!) ?? []) {
         if (g >= best) break
         const h = heads[g]!
-        if (Math.min(h.words, p.words) / Math.max(h.words, p.words) < 0.8) continue
+        // Written as !(… >= 0.8) like the old check, so two pages of 0 words (0 / 0 = NaN) never match.
+        if (!(Math.min(h.words, p.words) / Math.max(h.words, p.words) >= 0.8)) continue
         if (popcount32((h.hi ^ hi) >>> 0) + popcount32((h.lo ^ lo) >>> 0) > DUPLICATE_MAX_BITS) continue
         best = g
         break

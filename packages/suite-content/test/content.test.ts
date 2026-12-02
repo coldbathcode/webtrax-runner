@@ -158,6 +158,10 @@ describe('grouping alike pages', () => {
     const one = { url: 'https://a.example/1', hash: 0n, words: 100 }
     expect(urls(await groupDuplicates([one, { url: 'https://a.example/2', hash: (1n << 0n) | (1n << 16n) | (1n << 32n), words: 100 }]))).toHaveLength(1)
     expect(urls(await groupDuplicates([one, { url: 'https://a.example/2', hash: (1n << 0n) | (1n << 16n) | (1n << 32n) | (1n << 48n), words: 100 }]))).toHaveLength(2)
+    // Pages of no words never match each other, as before (0 / 0 is NaN).
+    const empty = [{ url: 'https://a.example/3', hash: 0n, words: 0 }, { url: 'https://a.example/4', hash: 0n, words: 0 }]
+    expect(urls(await groupDuplicates(empty))).toEqual(urls(naive(empty)))
+    expect(urls(await groupDuplicates(empty))).toHaveLength(2)
   }, 30_000)
 
   it('groups 20,000 pages in well under 10 seconds (V2-COR-15)', async () => {
