@@ -59,11 +59,14 @@ beforeAll(async () => {
   const measureSuites = [a11ySuite, performanceSuite, aiSuite]
   const deviceSuites = [linksSuite, loader]
   // In parallel: the speed pages are slow on purpose.
-  const [m, mc, d, dc, e, ec] = await Promise.all([
+  const [m, mc, d, dc] = await Promise.all([
     run('measure', sites.measure!.origin, measureSuites, ['desktop']),
     run('measure-clean', sites['measure-clean']!.origin, measureSuites, ['desktop']),
     run('device', sites.device!.origin, deviceSuites, ['desktop', 'phone']),
     run('device-clean', sites['device-clean']!.origin, deviceSuites, ['desktop', 'phone']),
+  ])
+  // After them: WebKit costs about ten times Chromium's CPU, and the speed rules above measure time.
+  const [e, ec] = await Promise.all([
     run('engines', sites.engines!.origin, [performanceSuite, compatSuite], ENGINES),
     run('engines-clean', sites['engines-clean']!.origin, [performanceSuite, compatSuite], ENGINES),
   ])
