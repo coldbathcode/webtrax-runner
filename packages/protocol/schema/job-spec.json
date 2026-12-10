@@ -137,7 +137,8 @@
           "a11y",
           "content",
           "ai_readiness",
-          "monitor"
+          "monitor",
+          "compat"
         ]
       },
       "additionalProperties": {

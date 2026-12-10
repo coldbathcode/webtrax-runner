@@ -59,14 +59,15 @@ Options for check
   --rules <list>         report only these rules, or rules under a prefix: links.broken,seo.title
   --max-pages <n>        pages to crawl (default 300)
   --max-depth <n>        link depth from the start page (default 10)
-  --suites <list>        links,security,seo,content,ai_readiness,a11y,performance
+  --suites <list>        links,security,seo,content,ai_readiness,a11y,performance,compat
                          (default: links,security,seo,content,ai_readiness)
   --browser              also run the browser suites (a11y, performance) and the JavaScript-only
                          content check; needs Chromium or Chrome
   --profile <list>       load pages as desktop, phone or both (desktop,phone): phone is Chromium
                          as a mid-range phone on slow 4G. Other engines: webkit-desktop,
                          webkit-phone (Safari's engine) and firefox-desktop, for what differs
-                         between engines (never in the score). Turns --browser on
+                         between engines (never in the score). Turns --browser on; two or
+                         more engines also turn on compat (a page that breaks in one only)
   --fail-on <severity>   exit 1 at this severity or worse: critical, high, medium, low, info, none (default high)
   --reports <list>       report files to write: html,md,json,sarif,junit (default html,md)
   --out <dir>            where runs are written: <dir>/runs/<time>/ (default ./.webtrax)

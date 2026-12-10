@@ -77,3 +77,28 @@ describe('engines compared (C06.10 slice d)', () => {
     expect(engineWeightDiffers({ desktop: 300_000 })).toBeNull()
   })
 })
+
+describe('compat.engine.error: engines that disagree on whether a page works', () => {
+  const ok = { errors: [], loaded: true }
+  const threw = (m: string) => ({ errors: [m], loaded: true })
+  it('reports the engine that failed, with its errors, and only that engine', async () => {
+    const { engineErrorDiffers } = await import('../src')
+    expect(engineErrorDiffers({ desktop: ok, 'webkit-desktop': threw('Boom'), 'firefox-desktop': ok })).toEqual({
+      engines: ['webkit'], profiles: ['webkit-desktop'], clean_profiles: ['desktop', 'firefox-desktop'], errors: { 'webkit-desktop': ['Boom'] },
+    })
+    // A page that did not load at all in one engine.
+    expect(engineErrorDiffers({ desktop: ok, 'firefox-desktop': { errors: [], loaded: false } })).toMatchObject({ engines: ['firefox'], errors: { 'firefox-desktop': ['the page did not load'] } })
+    // At most three messages a profile.
+    expect(engineErrorDiffers({ desktop: ok, 'webkit-desktop': { errors: ['a', 'b', 'c', 'd'], loaded: true } })!.errors['webkit-desktop']).toEqual(['a', 'b', 'c'])
+  })
+  it('stays quiet when the engines agree, or only one engine loaded the page', async () => {
+    const { engineErrorDiffers } = await import('../src')
+    // Broken everywhere: the site's own bug, not a compatibility one.
+    expect(engineErrorDiffers({ desktop: threw('x'), 'webkit-desktop': threw('y') })).toBeNull()
+    expect(engineErrorDiffers({ desktop: ok, 'webkit-desktop': ok })).toBeNull()
+    // Desktop and phone are both Chromium.
+    expect(engineErrorDiffers({ desktop: ok, phone: threw('x') })).toBeNull()
+    // WebKit failed at one size and not the other: unsure, so not reported.
+    expect(engineErrorDiffers({ desktop: ok, 'webkit-desktop': threw('x'), 'webkit-phone': ok })).toBeNull()
+  })
+})

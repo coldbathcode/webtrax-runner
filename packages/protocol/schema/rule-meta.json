@@ -17,7 +17,8 @@
         "a11y",
         "content",
         "ai_readiness",
-        "monitor"
+        "monitor",
+        "compat"
       ]
     },
     "title": {

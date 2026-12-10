@@ -189,6 +189,16 @@ describe('--scan and targeted checks', () => {
     expect(Object.keys(spec({}).suites!)).toEqual(['links', 'security', 'seo', 'content', 'ai_readiness'])
   })
 
+  it('turns compat on when pages load in two or more engines, unless --suites or webtrax.yml says otherwise', () => {
+    expect(Object.keys(spec({ profiles: ['desktop', 'webkit-desktop'] }).suites!)).toContain('compat')
+    expect(Object.keys(spec({ scan: 'standard', profiles: ['desktop', 'firefox-desktop'] }).suites!)).toContain('compat')
+    // One engine has nothing to compare: desktop and phone are both Chromium.
+    expect(Object.keys(spec({ profiles: ['desktop', 'phone'] }).suites!)).not.toContain('compat')
+    expect(Object.keys(spec({ profiles: ['desktop', 'webkit-desktop'], suites: ['links'] }).suites!)).toEqual(['links', 'a11y', 'performance'])
+    const off = { ...loadConfig(tmpdir()).config, suites: { compat: { enabled: false } } }
+    expect(Object.keys(spec({ profiles: ['desktop', 'webkit-desktop'] }, off).suites!)).not.toContain('compat')
+  })
+
   it('--urls means targeted: paths resolve on the target, and the suites follow --rules', () => {
     const t = spec({ urls: ['/pricing', 'https://example.com/signup'], rules: ['links.broken', 'seo.title'] })
     expect(t).toMatchObject({ profile: 'targeted', target: { start_url: 'https://example.com/', urls: ['https://example.com/pricing', 'https://example.com/signup'] }, rules: ['links.broken', 'seo.title'] })

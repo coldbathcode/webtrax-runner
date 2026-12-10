@@ -67,6 +67,11 @@
   ],
   "engines": [
     {
+      "rule_id": "compat.engine.error",
+      "path": "/defects/compat.engine.error",
+      "severity": "info"
+    },
+    {
       "rule_id": "performance.engine.weight_differs",
       "path": "/defects/performance.engine.weight_differs"
     }

@@ -18,7 +18,7 @@ import { a11ySuite } from '@webtrax/suite-a11y'
 import { aiSuite } from '@webtrax/suite-ai'
 import { contentSuite } from '@webtrax/suite-content'
 import { linksSuite } from '@webtrax/suite-links'
-import { performanceSuite } from '@webtrax/suite-performance'
+import { compatSuite, performanceSuite } from '@webtrax/suite-performance'
 import { securitySuite } from '@webtrax/suite-security'
 import { seoSuite } from '@webtrax/suite-seo'
 import { CLEAN_ALLOWED, DEFECTS, ELSEWHERE, FIXTURE_DICTIONARY, FIXTURE_LOOKUPS, FIXTURE_TIMEOUT_MS, FIXTURE_TODAY, startRulesSite, virtualFetch } from '../fixtures/site/rules.mjs'
@@ -28,7 +28,7 @@ const FINDINGS_FILE = join(EXPECTED, 'rules-findings.json')
 const SCORE_FILE = join(EXPECTED, 'rules-score.json')
 
 const HTTP_SUITES: CheckSuite[] = [linksSuite, securitySuite, seoSuite, contentSuite, aiSuite]
-const ALL_SUITES: CheckSuite[] = [...HTTP_SUITES, a11ySuite, performanceSuite]
+const ALL_SUITES: CheckSuite[] = [...HTTP_SUITES, a11ySuite, performanceSuite, compatSuite]
 
 /**
  * Rules this fixture does not produce, and why. Every other rule of every
@@ -42,6 +42,7 @@ const NOT_HERE: Record<string, string> = {
   'links.device.covered': 'browser stage: test/browser-fixture.test.ts',
   'ai_readiness.render.js_only': 'browser stage: test/browser-fixture.test.ts',
   'performance.*': 'browser stage: test/browser-fixture.test.ts (all four)',
+  'compat.*': 'browser stage, in several engines: test/browser-fixture.test.ts',
   'a11y.*': 'browser stage: test/browser-fixture.test.ts has six of axe-core\'s rules; the rest are axe-core\'s own, tested there',
 }
 const notHere = (rule: string) => Object.keys(NOT_HERE).some((k) => k === rule || (k.endsWith('.*') && rule.startsWith(k.slice(0, -1))))

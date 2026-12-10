@@ -194,7 +194,8 @@
                   "a11y",
                   "content",
                   "ai_readiness",
-                  "monitor"
+                  "monitor",
+                  "compat"
                 ]
               },
               "additionalProperties": {
@@ -593,7 +594,8 @@
             "a11y",
             "content",
             "ai_readiness",
-            "monitor"
+            "monitor",
+            "compat"
           ]
         },
         "rule_id": {
@@ -1354,7 +1356,8 @@
                   "a11y",
                   "content",
                   "ai_readiness",
-                  "monitor"
+                  "monitor",
+                  "compat"
                 ]
               },
               "version": {

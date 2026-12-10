@@ -8,14 +8,17 @@ import { isIP } from 'node:net'
 import { resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { z } from 'zod'
+import { PROFILES } from '@webtrax/engine'
 import { applyScanProfile, BROWSER_PROFILES, SCAN_PROFILE, SCAN_PROFILES, SEVERITIES, suitesOfRules, TARGETED_MAX_URLS, type BrowserProfileId, type JobSpecInput, type ScanProfileId, type Severity, type SuiteId } from '@webtrax/protocol'
 
 export const CONFIG_FILE = 'webtrax.yml'
-export const AVAILABLE_SUITES = ['links', 'security', 'seo', 'content', 'ai_readiness', 'a11y', 'performance'] as const satisfies readonly SuiteId[]
+export const AVAILABLE_SUITES = ['links', 'security', 'seo', 'content', 'ai_readiness', 'a11y', 'performance', 'compat'] as const satisfies readonly SuiteId[]
 /** On unless turned off. The browser suites (a11y, performance) need Chromium, so they are opt-in. */
 export const DEFAULT_SUITES: readonly AvailableSuite[] = ['links', 'security', 'seo', 'content', 'ai_readiness']
 export const BROWSER_SUITES: readonly AvailableSuite[] = ['a11y', 'performance']
 export type AvailableSuite = (typeof AVAILABLE_SUITES)[number]
+/** Whether browser profiles load pages in more than one engine (Chromium, WebKit, Firefox): then the compat suite has something to compare. */
+export const severalEngines = (profiles: readonly BrowserProfileId[] | undefined): boolean => new Set((profiles ?? []).map((p) => PROFILES[p].engine)).size > 1
 export type FailOn = Severity | 'none'
 
 const Config = z.strictObject({
@@ -159,6 +162,8 @@ export function buildSpec(config: Config, flags: CheckFlags, jobId: string): Job
     const chosen = flags.browser || flags.profiles ? [...new Set([...base, ...BROWSER_SUITES])] : base
     suites = Object.fromEntries(chosen.map((s) => [s, { enabled: true, ...(s === 'content' && dictionary.content ? { config: dictionary.content } : {}) }]))
   }
+  // Pages loaded in several engines are compared (the compat suite), unless --suites chose or webtrax.yml turned it off.
+  if (!flags.suites && severalEngines(profiles) && BROWSER_SUITES.some((s) => suites?.[s]?.enabled) && config.suites?.compat?.enabled !== false) suites = { ...suites, compat: suites?.compat ?? { enabled: true } }
   return {
     spec_version: 1,
     job_id: jobId,

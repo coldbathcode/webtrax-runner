@@ -129,4 +129,6 @@ export function engineWeightDiffers(byProfile: Partial<Record<BrowserProfileId, 
   return best ? { heaviest: best.heaviest, lightest: best.lightest, bytes: byProfile } : null
 }
 
+export { COMPAT_RULES, compatSuite, engineErrorDiffers } from './compat'
+
 export default performanceSuite

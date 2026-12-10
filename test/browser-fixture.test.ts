@@ -13,19 +13,22 @@ import type { SuiteId } from '@webtrax/protocol'
 import { a11ySuite } from '@webtrax/suite-a11y'
 import { aiSuite } from '@webtrax/suite-ai'
 import { linksSuite } from '@webtrax/suite-links'
-import { performanceSuite } from '@webtrax/suite-performance'
+import { compatSuite, performanceSuite } from '@webtrax/suite-performance'
 import { MEASURE_DEFECTS, startBrowserSite } from '../fixtures/site/browser.mjs'
 
 const FILE = join(import.meta.dirname, '..', 'fixtures', 'expected', 'browser-findings.json')
 
 /** The rules only the browser stage finds: what this fixture is for. */
-const BROWSER_RULES = (id: string) => id.startsWith('a11y.') || id.startsWith('performance.') || id === 'ai_readiness.render.js_only' || id === 'links.device.unreachable_on_phone' || id === 'links.device.covered'
+const BROWSER_RULES = (id: string) => id.startsWith('a11y.') || id.startsWith('performance.') || id.startsWith('compat.') || id === 'ai_readiness.render.js_only' || id === 'links.device.unreachable_on_phone' || id === 'links.device.covered'
 /** Every one of these must be found; for a11y, the fixture's sample of axe's rules. */
-const MUST_FIND = [...Object.keys(MEASURE_DEFECTS), 'links.device.unreachable_on_phone', 'links.device.covered', 'performance.engine.weight_differs']
+const MUST_FIND = [...Object.keys(MEASURE_DEFECTS), 'links.device.unreachable_on_phone', 'links.device.covered', 'performance.engine.weight_differs', 'compat.engine.error']
 
 // The device runs need a browser suite to start the stage; a phone loading the speed pages would fire every speed
 // rule on its slow line, so they load pages with a suite that measures nothing.
 const loader: CheckSuite = { id: 'performance', version: '0.0.0', requires: ['browser'], rules: [], everyProfile: true, async onBrowserPage() {} }
+
+/** The engines run: every engine at desktop size (compat.engine.error must name WebKit alone). */
+const ENGINES: BrowserProfileId[] = ['desktop', 'webkit-desktop', 'firefox-desktop']
 
 type Site = Awaited<ReturnType<typeof startBrowserSite>>
 const sites: Record<string, Site> = {}
@@ -61,8 +64,8 @@ beforeAll(async () => {
     run('measure-clean', sites['measure-clean']!.origin, measureSuites, ['desktop']),
     run('device', sites.device!.origin, deviceSuites, ['desktop', 'phone']),
     run('device-clean', sites['device-clean']!.origin, deviceSuites, ['desktop', 'phone']),
-    run('engines', sites.engines!.origin, [performanceSuite], ['desktop', 'firefox-desktop']),
-    run('engines-clean', sites['engines-clean']!.origin, [performanceSuite], ['desktop', 'firefox-desktop']),
+    run('engines', sites.engines!.origin, [performanceSuite, compatSuite], ENGINES),
+    run('engines-clean', sites['engines-clean']!.origin, [performanceSuite, compatSuite], ENGINES),
   ])
   Object.assign(results, { measure: m, 'measure-clean': mc, device: d, 'device-clean': dc, engines: e, 'engines-clean': ec })
 }, 240_000)
@@ -89,6 +92,12 @@ describe('browser fixture', () => {
       .filter((l) => ![l.path, l.source ?? null].some((p) => p === `/defects/${l.rule_id}`))
       .map((l) => `${name}: ${l.rule_id} at ${l.path}`))
     expect(astray).toEqual([])
+  })
+
+  it('a page that throws in WebKit only is reported for WebKit alone', () => {
+    const f = results.engines!.findings.filter((x) => x.rule_id === 'compat.engine.error')
+    expect(f).toHaveLength(1)
+    expect(f[0]!.evidence).toMatchObject({ engines: ['webkit'], profiles: ['webkit-desktop'], clean_profiles: ['desktop', 'firefox-desktop'], errors: { 'webkit-desktop': [expect.stringContaining('Only in WebKit')] } })
   })
 
   it('the clean twins give no browser-stage findings', () => {

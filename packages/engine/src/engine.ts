@@ -34,7 +34,7 @@ import { createRequester, type Outcome, type Requester } from './requester'
 import { ALLOW_ALL, parseRobots, type Robots } from './robots'
 import { isSitemapIndex, parseSitemap } from './sitemap'
 import { MemorySink, type Sink } from './sink'
-import type { BrowserPage, CheckSuite, FindingInput, SuiteCtx } from './suite'
+import { PAGE_ERROR_LIMIT, type BrowserPage, type CheckSuite, type FindingInput, type SuiteCtx } from './suite'
 import { readRenderedLinks, type RenderedLinks } from './rendered-links'
 import { recordTrace, type PageTrace } from './trace'
 import { startEgressProxy, type Refusal } from '@webtrax/net-proxy'
@@ -845,6 +845,11 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
                 await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuSlowdown })
               }
               const trace = opts.traces ? recordTrace(page, url, id) : null
+              // Uncaught script errors and a crashed page, from before the navigation, for suites that compare engines.
+              const errors: string[] = []
+              const noteError = (message: string) => { if (errors.length < PAGE_ERROR_LIMIT) errors.push(message.slice(0, 300)) }
+              page.on('pageerror', (e) => noteError(e.message || String(e)))
+              page.on('crash', () => noteError('the page crashed'))
               const started = clock.now()
               const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 }).catch(() => null)
               const status = response?.status() ?? null
@@ -856,7 +861,7 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
                 recordWall(new URL(response!.url()).host, wallBy)
                 continue
               }
-              const bp: BrowserPage = { url, status, loadMs: clock.now() - started, page, profile: id }
+              const bp: BrowserPage = { url, status, loadMs: clock.now() - started, page, profile: id, errors }
               loaded += 1
               for (const suite of forSuites) {
                 browserUrls.set(suite, (browserUrls.get(suite) ?? new Set()).add(url))

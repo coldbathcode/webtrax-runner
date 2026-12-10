@@ -10,8 +10,9 @@
 //             timing noise) and text that only JavaScript writes
 //   device    desktop and phone: a page linked only from a desktop menu, and a
 //             link a fixed banner covers
-//   engines   Chromium and Firefox at desktop size: a page that downloads 300 kB
-//             more in Firefox (as a site that sniffs the browser would)
+//   engines   Chromium, WebKit and Firefox at desktop size: a page that downloads
+//             300 kB more in Firefox (as a site that sniffs the browser would),
+//             and a page whose script throws in WebKit only
 //
 // Each site has a clean twin: the same kinds of pages, done right.
 
@@ -122,13 +123,22 @@ function device(clean, path) {
 
 function engines(clean, path) {
   switch (path) {
-    case '/': return { status: 200, body: page({ title: clean ? 'Engines clean' : 'Engines defects', seed: 'engines-home', extra: '<p><a href="/defects/performance.engine.weight_differs">The page one engine pays more for</a></p>' }) }
+    case '/': return { status: 200, body: page({ title: clean ? 'Engines clean' : 'Engines defects', seed: 'engines-home', extra: '<p><a href="/defects/performance.engine.weight_differs">The page one engine pays more for</a> <a href="/defects/compat.engine.error">The page that breaks in one engine</a></p>' }) }
     case '/defects/performance.engine.weight_differs':
       return {
         status: 200,
         body: page({
           title: 'Heavier in one engine', seed: 'engines-weight',
           after: clean ? '' : '<script>if (navigator.userAgent.includes("Firefox/")) document.head.append(Object.assign(document.createElement("script"), { src: "/defects/performance.engine.weight_differs/extra.js" }))</script>',
+        }),
+      }
+    case '/defects/compat.engine.error':
+      return {
+        status: 200,
+        body: page({
+          title: 'Breaks in one engine', seed: 'engines-error',
+          // WebKit's own user agent says Safari and neither Chrome nor Firefox; the clean twin checks the same and throws nowhere.
+          after: `<script>if (/Version\\/[\\d.]+ (Mobile\\/\\w+ )?Safari\\//.test(navigator.userAgent) && !/Chrome|Firefox/.test(navigator.userAgent)) { ${clean ? 'document.body.dataset.engine = "webkit"' : 'throw new Error("Only in WebKit")'} }</script>`,
         }),
       }
     case '/defects/performance.engine.weight_differs/extra.js': return { status: 200, type: 'text/javascript', body: `/*${'y'.repeat(300 * 1024)}*/` }

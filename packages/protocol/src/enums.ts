@@ -1,10 +1,11 @@
 /**
  * Enumerations shared with the cloud database (packages/db migration 0001:
- * the `suite` and `severity` enums). A test keeps the two in step.
+ * the `suite` and `severity` enums, and values later migrations add, such as
+ * `compat` in 0115). A test keeps the two in step.
  */
 export const PROTOCOL_VERSION = 1
 
-export const SUITES = ['links', 'performance', 'security', 'seo', 'a11y', 'content', 'ai_readiness', 'monitor'] as const
+export const SUITES = ['links', 'performance', 'security', 'seo', 'a11y', 'content', 'ai_readiness', 'monitor', 'compat'] as const
 export type SuiteId = (typeof SUITES)[number]
 
 /** Most to least severe. */

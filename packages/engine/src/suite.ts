@@ -72,7 +72,17 @@ export interface BrowserPage {
   page: Page
   /** The browser profile the page was loaded as (C06.10). */
   profile: BrowserProfileId
+  /**
+   * Uncaught script errors (and a crash) on the page so far, first to last,
+   * each cut to 300 characters, at most PAGE_ERROR_LIMIT. Recorded from before
+   * the navigation, so errors while loading are in it; it keeps growing while
+   * the page stays open.
+   */
+  errors: readonly string[]
 }
+
+/** The most uncaught errors kept per page load. */
+export const PAGE_ERROR_LIMIT = 20
 
 export interface CheckSuite {
   id: SuiteId
