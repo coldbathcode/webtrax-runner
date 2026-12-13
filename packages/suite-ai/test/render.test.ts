@@ -36,6 +36,19 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())))
 
 /** Stands in for a suite that requires the browser (a11y, performance), which is what makes the stage run. */
 const needsBrowser: CheckSuite = { id: 'a11y', version: '0.0.0', requires: ['http', 'browser'], rules: [], onBrowserPage() {} }
+/**
+ * The same stand-in, listed before the AI suite, so it sees each page first: on /late it waits for the
+ * late text itself, so the check never reads the page before it arrives on a busy machine. The suite's
+ * own network-quiet wait is timing: with a slow timer it can pass before the late fetch starts. If the text
+ * never comes, the wait gives up and the check reads the empty page, so the test still fails.
+ */
+const waitsForLate: CheckSuite = {
+  ...needsBrowser,
+  async onBrowserPage(_ctx, bp) {
+    if (new URL(bp.url).pathname !== '/late') return
+    await bp.page.waitForFunction(() => (document.getElementById('app')?.textContent ?? '').length > 0, undefined, { timeout: 15_000 }).catch(() => {})
+  },
+}
 const spec = (suites: Record<string, { enabled: boolean }>) => ({ spec_version: 1 as const, job_id: 'r', target: { start_url: `${origin}/` }, scope: { allow_private: true }, limits: { per_host_rps: 50 }, suites })
 
 describe('text without JavaScript', () => {
@@ -56,7 +69,7 @@ describe('text without JavaScript', () => {
 
 describe('ai_readiness.render.js_only', () => {
   it('reports pages whose text arrives by script, at load or after it, and not static, hybrid or tiny ones', async () => {
-    const r = await crawl(spec({ ai_readiness: { enabled: true }, a11y: { enabled: true } }), { sink: new MemorySink(), throttle: new HostThrottle(), suites: [aiSuite, needsBrowser] })
+    const r = await crawl(spec({ ai_readiness: { enabled: true }, a11y: { enabled: true } }), { sink: new MemorySink(), throttle: new HostThrottle(), suites: [waitsForLate, aiSuite] })
     expect(r.suiteErrors).toEqual([])
     const found = r.findings.filter((f) => f.rule_id === 'ai_readiness.render.js_only')
     expect(found.map((f) => f.url).sort()).toEqual([`${origin}/`, `${origin}/late`])
