@@ -153,6 +153,13 @@ describe('the layout skeleton (template_key)', () => {
 })
 
 
+describe('parseHtml', () => {
+  it('survives two low surrogates in a row (parse5 before 8.1.1 threw a RangeError, GHSA-wp8c-jm64-5g84)', () => {
+    const doc = parseHtml('<!doctype html><title>a\uDC00\uDC00b</title><a href="/x">x\uDC00\uDC00</a>', 'https://example.com/')
+    expect(doc.links.map((l) => l.href)).toEqual(['/x'])
+  })
+})
+
 describe('siteOrigins: where a job\'s auth headers may go', () => {
   it('is the start origin and its www. twin, never down to http', () => {
     expect(siteOrigins('https://shop.example.com/pricing')).toEqual(['https://shop.example.com', 'https://www.shop.example.com'])

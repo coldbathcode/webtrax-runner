@@ -1,3 +1,8 @@
 packages:
   - '.'
   - 'packages/*'
+
+# parse5 before 8.1.1 throws on two consecutive low surrogates (GHSA-wp8c-jm64-5g84),
+# and cheerio 1.2.0 still asks for ^7.3.0. Kept in step with the monorepo's pnpm-workspace.yaml.
+overrides:
+  'parse5@<8.1.1': 8.1.1
