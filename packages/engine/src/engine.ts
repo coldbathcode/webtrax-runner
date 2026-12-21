@@ -38,6 +38,7 @@ import { PAGE_ERROR_LIMIT, type BrowserPage, type CheckSuite, type FindingInput,
 import { readRenderedLinks, type RenderedLinks } from './rendered-links'
 import { recordTrace, type PageTrace } from './trace'
 import { startEgressProxy, type Refusal } from '@webtrax/net-proxy'
+import type { Browser } from 'playwright-core'
 import { launchBrowser } from './browser'
 import { deviceUserAgent, PROFILES, profileUserAgent } from './profiles'
 import { HostThrottle, realClock, sharedThrottle, type ThrottleClock } from './throttle'
@@ -191,6 +192,18 @@ export interface Reached {
   bySuite: Record<string, string[]>
 }
 export interface CrawlResult { summary: SummaryRecord; site: SiteState | null; findings: FindingRecord[]; suiteErrors: SuiteError[]; reached: Reached }
+
+/** One throwaway page with text, rendered and painted, in its own context: no request leaves the browser. */
+async function warmUp(browser: Browser): Promise<void> {
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    await page.setContent('<!doctype html><html lang="en"><title>.</title><p style="font:16px sans-serif">Warm.</p></html>', { waitUntil: 'load' })
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
 
 interface QueueItem { url: string; depth: number; referer?: string; prefetched?: Outcome }
 
@@ -820,6 +833,11 @@ export async function crawl(input: JobSpecInput, deps: CrawlDeps = {}): Promise<
         }
         currentProfile = id
         try {
+          // A browser's first page pays for the browser itself (its content process, fonts and layout code); every later
+          // page starts warm. Render a throwaway page first, with no request, so the first page measured is timed like the
+          // rest: otherwise a site's home page carries the browser's start-up in its LCP (in Firefox about five times a
+          // warm page's), and more so on a busy machine.
+          await warmUp(browser).catch(() => {})
           for (const [url, forSuites] of plan) {
             if (stopReason) break
             const host = new URL(url).host

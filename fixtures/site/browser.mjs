@@ -47,8 +47,23 @@ export const MEASURE_DEFECTS = {
   'a11y.html_has_lang': { lang: null },
   'performance.lcp.slow': { head: '<link rel="stylesheet" href="/defects/performance.lcp.slow/slow.css">' },
   'performance.cls.high': {
-    // After the first paint, a 500 px block lands above the text and pushes it down.
-    after: '<script>setTimeout(() => { const d = document.createElement("div"); d.style.height = "500px"; d.style.background = "#eef"; document.querySelector("main").prepend(d) }, 150)</script>',
+    // After the first paint, a 500 px block lands above the text and pushes it down. Not on a timer: under CPU load a
+    // timer can fire before anything is painted, and a block that lands before the first paint shifts nothing. The page
+    // waits for its own first contentful paint, moves the text a frame later, and holds its load event (an image the
+    // server answers only once the page says the shift is drawn), so the shift is always there when the browser stage
+    // measures after load. The image's URL is made here, so the crawler never requests it.
+    after: `<script>(() => {
+      const t = Math.random().toString(36).slice(2), base = "/defects/performance.cls.high/"
+      document.body.append(Object.assign(new Image(1, 1), { alt: "", src: base + "hold.png?t=" + t }))
+      new PerformanceObserver((list, obs) => {
+        if (!list.getEntries().some((e) => e.name === "first-contentful-paint")) return
+        obs.disconnect()
+        requestAnimationFrame(() => {
+          const d = document.createElement("div"); d.style.height = "500px"; d.style.background = "#eef"; document.querySelector("main").prepend(d)
+          requestAnimationFrame(() => setTimeout(() => fetch(base + "shifted?t=" + t), 0))
+        })
+      }).observe({ type: "paint", buffered: true })
+    })()</script>`,
   },
   'performance.ttfb.slow': {},
   // A script, which Chromium downloads in full (an image it cannot decode it stops downloading).
@@ -77,7 +92,21 @@ function deviceHome(broken) {
   })
 }
 
-function measure(clean, path) {
+/** The CLS page's hold: one promise per page load (its token), settled when the page reports its shift drawn. */
+const shifts = new Map()
+function shifted(token, done = false) {
+  let entry = shifts.get(token)
+  if (!entry) {
+    let resolve
+    const promise = new Promise((r) => { resolve = r })
+    entry = { promise, resolve }
+    shifts.set(token, entry)
+  }
+  if (done) entry.resolve()
+  return entry.promise
+}
+
+function measure(clean, path, token) {
   if (path === '/pixel.png') return { status: 200, type: 'image/png', body: PIXEL }
   if (path === '/') {
     const links = clean ? ['/clean/text', '/clean/picture', '/clean/form', '/clean/app'] : Object.keys(MEASURE_DEFECTS).map((r) => `/defects/${r}`)
@@ -93,6 +122,8 @@ function measure(clean, path) {
     }
     return { status: 404, body: page({ title: 'Not found', seed: 'nf' }) }
   }
+  if (path === '/defects/performance.cls.high/hold.png') return { status: 200, type: 'image/png', wait: shifted(token), body: PIXEL }
+  if (path === '/defects/performance.cls.high/shifted') { shifted(token, true); return { status: 204, body: '' } }
   switch (path) {
     case '/defects/performance.lcp.slow/slow.css': return { status: 200, type: 'text/css', delayMs: SLOW_CSS_MS, body: 'main { color: #111 }' }
     case '/defects/performance.page_weight/heavy.js': return { status: 200, type: 'text/javascript', body: `/*${'x'.repeat(HEAVY_BYTES)}*/` }
@@ -154,8 +185,9 @@ function engines(clean, path) {
 export async function startBrowserSite(kind, { clean = false } = {}) {
   const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://fixture').pathname
-    const r = kind === 'measure' ? measure(clean, path) : kind === 'device' ? device(clean, path) : engines(clean, path)
+    const r = kind === 'measure' ? measure(clean, path, new URL(req.url, 'http://fixture').searchParams.get('t')) : kind === 'device' ? device(clean, path) : engines(clean, path)
     if (r.delayMs) await new Promise((resolve) => setTimeout(resolve, r.delayMs))
+    if (r.wait) await r.wait
     if (res.destroyed) return
     res.writeHead(r.status, { 'content-type': r.type ?? 'text/html; charset=utf-8', 'cache-control': 'no-store' })
     res.end(req.method === 'HEAD' ? undefined : r.body)
